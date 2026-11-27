@@ -1,0 +1,564 @@
+rules_version = '2';
+
+// ============================================================================
+// Self-Hosting Setup / 自架部署設定
+// ============================================================================
+// Before running `firebase deploy --only firestore`, replace
+// 'your-email@gmail.com' in `isInstructor()` below with your own verified
+// Google instructor email (must match NEXT_PUBLIC_ADMIN_EMAIL).
+//
+// 執行 `firebase deploy --only firestore` 部署前，請將下方 `isInstructor()`
+// 中的 'your-email@gmail.com' 替換為您自己的 Google 講師信箱
+// （需與環境變數 NEXT_PUBLIC_ADMIN_EMAIL 一致）。
+// ============================================================================
+
+// ============================================================================
+// Assumed Data Model — Wallplus Collaborative Classroom Web App
+// ============================================================================
+//
+// Authentication & Roles:
+//   - Single Instructor (Admin): Firebase Auth with verified Google email
+//     'your-email@gmail.com' (request.auth.token.email_verified == true).
+//   - Students: Firebase Anonymous Auth (request.auth != null).
+//   - Public Read: Explicitly enabled on non-PII classroom collections so
+//     participants can load the wall title/theme and read public takeaways
+//     before/while signing in anonymously. Hidden sections and draft takeaways
+//     remain strictly unreadable to non-instructors.
+//
+// Collection: walls/{wallId}
+//   - title: string (required, 1..200 chars)
+//   - description: string (required, 0..2000 chars)
+//   - status: string (required, 'active' | 'dismissed')
+//   - themeId: string (required, 1..60 chars)
+//   - ownerEmail: string (required, valid email <= 120 chars, immutable)
+//   - takeawayStatus: string (required, 'none' | 'draft' | 'published')
+//   - autoLockPrevious: bool (required)
+//   - createdAt: number (required, > 0, immutable)
+//   - updatedAt: number (required, > 0)
+//
+// Collection: walls/{wallId}/sections/{sectionId}
+//   - wallId: string (required, == wallId, immutable)
+//   - title: string (required, 1..160 chars)
+//   - description: string (required, 0..1000 chars)
+//   - order: number (required, 0..10000)
+//   - visibility: string (required, 'hidden' | 'open' | 'locked')
+//   - createdAt: number (required, > 0, immutable)
+//   - updatedAt: number (required, > 0)
+//
+// Collection: walls/{wallId}/posts/{postId}
+//   - wallId: string (required, == wallId, immutable)
+//   - sectionId: string (required, 1..120 chars; authors may move own post to an 'open' section while wall is active)
+//   - authorUid: string (required, 1..128 chars, immutable)
+//   - authorName: string (required, 1..60 chars, immutable for students)
+//   - authorRole: string (required, 'instructor' | 'student', immutable)
+//   - title: string (required, 0..200 chars)
+//   - body: string (required, 0..5000 chars)
+//   - color: string (required, 'white' | 'rose' | 'amber' | 'emerald' | 'sky' | 'violet')
+//   - pinned: bool (required, must be false on student create, immutable for students)
+//   - attachment: map (optional, bounded PostAttachment schema)
+//   - poll: map (optional, bounded PollData schema)
+//   - likeCount: int (required, >= 0, must be 0 on student create)
+//   - commentCount: int (required, >= 0, must be 0 on student create)
+//   - createdAt: number (required, > 0, immutable)
+//   - updatedAt: number (required, > 0)
+//
+// Collection: walls/{wallId}/posts/{postId}/comments/{commentId}
+//   - postId: string (required, == postId)
+//   - authorUid: string (required, 1..128 chars)
+//   - authorName: string (required, 1..60 chars)
+//   - authorRole: string (required, 'instructor' | 'student')
+//   - text: string (required, 1..2000 chars)
+//   - createdAt: number (required, > 0)
+//
+// Collection: walls/{wallId}/posts/{postId}/reactions/{uid}
+//   - emoji: string (required, 1..16 chars)
+//   - createdAt: number (required, > 0, immutable)
+//
+// Collection: walls/{wallId}/posts/{postId}/pollVotes/{uid}
+//   - optionIds: list (required, 0..20 items)
+//   - voterName: string (required, 0..60 chars)
+//   - updatedAt: number (required, > 0)
+//
+// Collection: walls/{wallId}/participants/{uid}
+//   - nickname: string (required, 1..60 chars)
+//   - joinedAt: number (required, > 0)
+//   - lastActiveAt: number (required, > 0)
+//
+// Collection: walls/{wallId}/takeaways/{docId}  (docId in ['draft', 'published'])
+//   - wallId: string (required, == wallId)
+//   - wallTitle: string (required, 0..200 chars)
+//   - status: string (required, 'draft' | 'published', matches docId)
+//   - markdown: string (required, 0..100000 chars)
+//   - stats: map (required, bounded TakeawayStats)
+//   - generatedByModel: string (required, 0..100 chars)
+//   - generatedAt: number (required, > 0)
+//   - updatedAt: number (required, > 0)
+//   - publishedAt: number (optional, > 0)
+//
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ========================================================================
+    // Helper Functions
+    // ========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isInstructor() {
+      return isAuthenticated() &&
+             request.auth.token.email == 'your-email@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocAuthor() {
+      return isAuthenticated() && request.auth.uid == resource.data.authorUid;
+    }
+
+    function uidUnchanged() {
+      return !('authorUid' in request.resource.data) ||
+             request.resource.data.authorUid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('authorUid' in request.resource.data) ||
+             request.resource.data.authorUid == resource.data.authorUid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() <= 120 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrlOrPath(url) {
+      return url is string &&
+             url.size() <= 2048 &&
+             (url == '' ||
+              url.matches("^https://.*") ||
+              url.matches("^http://.*") ||
+              url.matches("^/.*"));
+    }
+
+    function isWallActive(wallId) {
+      return get(/databases/$(database)/documents/walls/$(wallId)).data.status == 'active';
+    }
+
+    function isSectionOpen(wallId, sectionId) {
+      let sectionDoc = get(/databases/$(database)/documents/walls/$(wallId)/sections/$(sectionId));
+      return sectionDoc.data.wallId == wallId && sectionDoc.data.visibility == 'open';
+    }
+
+    // ========================================================================
+    // Domain Validators (Called in BOTH create and update rules)
+    // ========================================================================
+
+    function isValidWall(data) {
+      let allowed = [
+        'title', 'description', 'status', 'themeId', 'ownerEmail',
+        'takeawayStatus', 'autoLockPrevious', 'createdAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(allowed) &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+             data.description is string && data.description.size() <= 2000 &&
+             data.status in ['active', 'dismissed'] &&
+             data.themeId is string && data.themeId.size() > 0 && data.themeId.size() <= 60 &&
+             isValidEmail(data.ownerEmail) &&
+             data.takeawayStatus in ['none', 'draft', 'published'] &&
+             data.autoLockPrevious is bool &&
+             data.createdAt is number && data.createdAt > 0 &&
+             data.updatedAt is number && data.updatedAt > 0;
+    }
+
+    function isValidSection(data, wallId) {
+      let allowed = [
+        'wallId', 'title', 'description', 'order',
+        'visibility', 'createdAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(allowed) &&
+             data.wallId == wallId &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 160 &&
+             data.description is string && data.description.size() <= 1000 &&
+             data.order is number && data.order >= 0 && data.order <= 10000 &&
+             data.visibility in ['hidden', 'open', 'locked'] &&
+             data.createdAt is number && data.createdAt > 0 &&
+             data.updatedAt is number && data.updatedAt > 0;
+    }
+
+    function isValidAttachment(att) {
+      let allowed = [
+        'type', 'url', 'urls', 'fileName', 'mimeType', 'fileSize',
+        'title', 'description', 'thumbnailUrl', 'durationSec',
+        'linkedWallId', 'linkedWallTitle', 'youtubeId', 'gdriveFileId',
+        'lat', 'lng', 'placeName', 'address'
+      ];
+      let validTypes = [
+        'wallplus', 'upload', 'link', 'camera', 'video', 'audio',
+        'screen', 'draw', 'poll', 'gdrive', 'album', 'image_search',
+        'gif', 'youtube', 'web_search', 'location'
+      ];
+      return att is map &&
+             att.keys().hasOnly(allowed) &&
+             'type' in att && att.type in validTypes &&
+             (!('url' in att) || isValidUrlOrPath(att.url)) &&
+             (!('urls' in att) || (att.urls is list && att.urls.size() <= 20)) &&
+             (!('fileName' in att) || (att.fileName is string && att.fileName.size() <= 255)) &&
+             (!('mimeType' in att) || (att.mimeType is string && att.mimeType.size() <= 120)) &&
+             (!('fileSize' in att) || (att.fileSize is number && att.fileSize >= 0 && att.fileSize <= 52428800)) &&
+             (!('title' in att) || (att.title is string && att.title.size() <= 300)) &&
+             (!('description' in att) || (att.description is string && att.description.size() <= 1000)) &&
+             (!('thumbnailUrl' in att) || isValidUrlOrPath(att.thumbnailUrl)) &&
+             (!('durationSec' in att) || (att.durationSec is number && att.durationSec >= 0 && att.durationSec <= 185)) &&
+             (!('linkedWallId' in att) || (att.linkedWallId is string && att.linkedWallId.size() <= 120)) &&
+             (!('linkedWallTitle' in att) || (att.linkedWallTitle is string && att.linkedWallTitle.size() <= 200)) &&
+             (!('youtubeId' in att) || (att.youtubeId is string && att.youtubeId.size() <= 40)) &&
+             (!('gdriveFileId' in att) || (att.gdriveFileId is string && att.gdriveFileId.size() <= 200)) &&
+             (!('lat' in att) || (att.lat is number && att.lat >= -90 && att.lat <= 90)) &&
+             (!('lng' in att) || (att.lng is number && att.lng >= -180 && att.lng <= 180)) &&
+             (!('placeName' in att) || (att.placeName is string && att.placeName.size() <= 200)) &&
+             (!('address' in att) || (att.address is string && att.address.size() <= 400));
+    }
+
+    function isValidPoll(poll) {
+      let allowed = ['question', 'allowMultiple', 'options'];
+      return poll is map &&
+             poll.keys().hasOnly(allowed) &&
+             poll.keys().hasAll(allowed) &&
+             poll.question is string && poll.question.size() > 0 && poll.question.size() <= 300 &&
+             poll.allowMultiple is bool &&
+             poll.options is list && poll.options.size() >= 2 && poll.options.size() <= 20;
+    }
+
+    function isValidPost(data, wallId) {
+      let allowed = [
+        'wallId', 'sectionId', 'authorUid', 'authorName', 'authorRole',
+        'title', 'body', 'color', 'pinned', 'attachment', 'poll',
+        'likeCount', 'commentCount', 'createdAt', 'updatedAt'
+      ];
+      let required = [
+        'wallId', 'sectionId', 'authorUid', 'authorName', 'authorRole',
+        'title', 'body', 'color', 'pinned',
+        'likeCount', 'commentCount', 'createdAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(required) &&
+             data.wallId == wallId &&
+             data.sectionId is string && data.sectionId.size() > 0 && data.sectionId.size() <= 120 &&
+             data.authorUid is string && data.authorUid.size() > 0 && data.authorUid.size() <= 128 &&
+             data.authorName is string && data.authorName.size() > 0 && data.authorName.size() <= 60 &&
+             data.authorRole in ['instructor', 'student'] &&
+             data.title is string && data.title.size() <= 200 &&
+             data.body is string && data.body.size() <= 5000 &&
+             data.color in ['white', 'rose', 'amber', 'emerald', 'sky', 'violet'] &&
+             data.pinned is bool &&
+             (!('attachment' in data) || isValidAttachment(data.attachment)) &&
+             (!('poll' in data) || isValidPoll(data.poll)) &&
+             data.likeCount is int && data.likeCount >= 0 &&
+             data.commentCount is int && data.commentCount >= 0 &&
+             data.createdAt is number && data.createdAt > 0 &&
+             data.updatedAt is number && data.updatedAt > 0;
+    }
+
+    function isValidLikeCounterUpdate(wallId, postId) {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return affected.hasOnly(['likeCount']) &&
+             request.resource.data.likeCount is int &&
+             request.resource.data.likeCount >= 0 &&
+             (
+               (request.resource.data.likeCount == resource.data.likeCount + 1 &&
+                existsAfter(/databases/$(database)/documents/walls/$(wallId)/posts/$(postId)/reactions/$(request.auth.uid))) ||
+               (request.resource.data.likeCount == resource.data.likeCount - 1 &&
+                !existsAfter(/databases/$(database)/documents/walls/$(wallId)/posts/$(postId)/reactions/$(request.auth.uid)))
+             );
+    }
+
+    function isValidCommentCounterUpdate() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return affected.hasOnly(['commentCount']) &&
+             request.resource.data.commentCount is int &&
+             request.resource.data.commentCount >= 0 &&
+             (request.resource.data.commentCount == resource.data.commentCount + 1 ||
+              request.resource.data.commentCount == resource.data.commentCount - 1);
+    }
+
+    function isValidComment(data, postId) {
+      let allowed = ['postId', 'authorUid', 'authorName', 'authorRole', 'text', 'createdAt'];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(allowed) &&
+             data.postId == postId &&
+             data.authorUid is string && data.authorUid.size() > 0 && data.authorUid.size() <= 128 &&
+             data.authorName is string && data.authorName.size() > 0 && data.authorName.size() <= 60 &&
+             data.authorRole in ['instructor', 'student'] &&
+             data.text is string && data.text.size() > 0 && data.text.size() <= 2000 &&
+             data.createdAt is number && data.createdAt > 0;
+    }
+
+    function isValidReaction(data) {
+      let allowed = ['emoji', 'createdAt'];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(allowed) &&
+             data.emoji is string && data.emoji.size() > 0 && data.emoji.size() <= 16 &&
+             data.createdAt is number && data.createdAt > 0;
+    }
+
+    function isValidPollVote(data) {
+      let allowed = ['optionIds', 'voterName', 'updatedAt'];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(allowed) &&
+             data.optionIds is list && data.optionIds.size() <= 20 &&
+             data.voterName is string && data.voterName.size() <= 60 &&
+             data.updatedAt is number && data.updatedAt > 0;
+    }
+
+    function isValidParticipant(data) {
+      let allowed = ['nickname', 'joinedAt', 'lastActiveAt'];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(allowed) &&
+             data.nickname is string && data.nickname.size() > 0 && data.nickname.size() <= 60 &&
+             data.joinedAt is number && data.joinedAt > 0 &&
+             data.lastActiveAt is number && data.lastActiveAt > 0;
+    }
+
+    function isValidTakeawayStats(stats) {
+      let allowed = [
+        'participantCount', 'postCount', 'commentCount', 'reactionCount',
+        'pollVoteCount', 'sectionBreakdown', 'topPosts'
+      ];
+      return stats is map &&
+             stats.keys().hasOnly(allowed) &&
+             stats.keys().hasAll(allowed) &&
+             stats.participantCount is int && stats.participantCount >= 0 &&
+             stats.postCount is int && stats.postCount >= 0 &&
+             stats.commentCount is int && stats.commentCount >= 0 &&
+             stats.reactionCount is int && stats.reactionCount >= 0 &&
+             stats.pollVoteCount is int && stats.pollVoteCount >= 0 &&
+             stats.sectionBreakdown is list && stats.sectionBreakdown.size() <= 100 &&
+             stats.topPosts is list && stats.topPosts.size() <= 50;
+    }
+
+    function isValidTakeaway(data, wallId, expectedStatus) {
+      let allowed = [
+        'wallId', 'wallTitle', 'status', 'markdown', 'stats',
+        'generatedByModel', 'generatedAt', 'updatedAt', 'publishedAt'
+      ];
+      let required = [
+        'wallId', 'wallTitle', 'status', 'markdown', 'stats',
+        'generatedByModel', 'generatedAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(required) &&
+             data.wallId == wallId &&
+             data.wallTitle is string && data.wallTitle.size() <= 200 &&
+             data.status == expectedStatus &&
+             data.markdown is string && data.markdown.size() <= 100000 &&
+             isValidTakeawayStats(data.stats) &&
+             data.generatedByModel is string && data.generatedByModel.size() <= 100 &&
+             data.generatedAt is number && data.generatedAt > 0 &&
+             data.updatedAt is number && data.updatedAt > 0 &&
+             (!('publishedAt' in data) || (data.publishedAt is number && data.publishedAt > 0));
+    }
+
+    // ========================================================================
+    // Collection Rules
+    // ========================================================================
+
+    match /walls/{wallId} {
+      // Public read so participants can load the wall title/theme before signing in
+      allow read: if true;
+
+      allow create: if isInstructor() &&
+                       isValidWall(request.resource.data);
+
+      allow update: if isInstructor() &&
+                       isValidWall(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['createdAt', 'ownerEmail']);
+
+      allow delete: if isInstructor();
+
+      // ----------------------------------------------------------------------
+      // Sections (PPT-style progressive reveal)
+      // ----------------------------------------------------------------------
+      match /sections/{sectionId} {
+        // Non-instructors can only read 'open' or 'locked' sections (matches
+        // client query where('visibility', 'in', ['open', 'locked'])).
+        // Hidden sections are strictly unreadable to non-instructors.
+        allow read: if isInstructor() ||
+                       resource.data.visibility in ['open', 'locked'];
+
+        // Uses existsAfter so createWall's initial writeBatch succeeds while
+        // still preventing orphaned sections under non-existent walls.
+        allow create: if isInstructor() &&
+                         existsAfter(/databases/$(database)/documents/walls/$(wallId)) &&
+                         isValidSection(request.resource.data, wallId);
+
+        allow update: if isInstructor() &&
+                         isValidSection(request.resource.data, wallId) &&
+                         areImmutableFieldsUnchanged(['wallId', 'createdAt']);
+
+        allow delete: if isInstructor();
+      }
+
+      // ----------------------------------------------------------------------
+      // Posts
+      // ----------------------------------------------------------------------
+      match /posts/{postId} {
+        // Public read avoids get() inside list queries (stays within Firestore's
+        // 10-get limit); hidden section posts are filtered client-side and
+        // students cannot create posts into hidden sections.
+        allow read: if true;
+
+        allow create: if isValidPost(request.resource.data, wallId) && (
+                           isInstructor() ||
+                           (isAuthenticated() &&
+                            uidUnchanged() &&
+                            request.resource.data.authorUid == request.auth.uid &&
+                            request.resource.data.authorRole == 'student' &&
+                            request.resource.data.pinned == false &&
+                            request.resource.data.likeCount == 0 &&
+                            request.resource.data.commentCount == 0 &&
+                            isWallActive(wallId) &&
+                            isSectionOpen(wallId, request.resource.data.sectionId))
+                         );
+
+        allow update: if isValidPost(request.resource.data, wallId) && (
+                           // Instructor can update any mutable post field
+                           (isInstructor() &&
+                            areImmutableFieldsUnchanged(['wallId', 'createdAt'])) ||
+                           // Post author can edit content fields and/or move post to another open section while wall is active
+                           (isDocAuthor() &&
+                            uidNotModified() &&
+                            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                              'title', 'body', 'color', 'sectionId', 'attachment', 'poll', 'updatedAt'
+                            ]) &&
+                            areImmutableFieldsUnchanged([
+                              'authorUid', 'authorRole', 'authorName', 'pinned',
+                              'wallId', 'createdAt', 'likeCount', 'commentCount'
+                            ]) &&
+                            (request.resource.data.sectionId == resource.data.sectionId ||
+                             isSectionOpen(wallId, request.resource.data.sectionId)) &&
+                            isWallActive(wallId)) ||
+                           // Any signed-in user may safely adjust likeCount or commentCount by +-1
+                           (isAuthenticated() && (
+                             isValidLikeCounterUpdate(wallId, postId) ||
+                             isValidCommentCounterUpdate()
+                           ))
+                         );
+
+        allow delete: if isInstructor() || isDocAuthor();
+
+        // --------------------------------------------------------------------
+        // Comments
+        // --------------------------------------------------------------------
+        match /comments/{commentId} {
+          allow read: if true;
+
+          allow create: if isValidComment(request.resource.data, postId) &&
+                           exists(/databases/$(database)/documents/walls/$(wallId)/posts/$(postId)) && (
+                             isInstructor() ||
+                             (isAuthenticated() &&
+                              uidUnchanged() &&
+                              request.resource.data.authorUid == request.auth.uid &&
+                              request.resource.data.authorRole == 'student' &&
+                              isWallActive(wallId))
+                           );
+
+          allow update: if false;
+
+          allow delete: if isInstructor() || isDocAuthor();
+        }
+
+        // --------------------------------------------------------------------
+        // Reactions (1 doc per user per post, keyed by uid)
+        // --------------------------------------------------------------------
+        match /reactions/{uid} {
+          allow read: if true;
+
+          allow create: if isOwner(uid) &&
+                           exists(/databases/$(database)/documents/walls/$(wallId)/posts/$(postId)) &&
+                           isValidReaction(request.resource.data);
+
+          allow update: if isOwner(uid) &&
+                           isValidReaction(request.resource.data) &&
+                           areImmutableFieldsUnchanged(['createdAt']);
+
+          allow delete: if isOwner(uid);
+        }
+
+        // --------------------------------------------------------------------
+        // Poll Votes (1 doc per user per poll post, keyed by uid)
+        // --------------------------------------------------------------------
+        match /pollVotes/{uid} {
+          allow read: if true;
+
+          allow create: if isOwner(uid) &&
+                           exists(/databases/$(database)/documents/walls/$(wallId)/posts/$(postId)) &&
+                           isValidPollVote(request.resource.data);
+
+          allow update: if isOwner(uid) &&
+                           isValidPollVote(request.resource.data);
+
+          allow delete: if isOwner(uid) || isInstructor();
+        }
+      }
+
+      // ----------------------------------------------------------------------
+      // Participants (anonymous session presence, keyed by uid)
+      // ----------------------------------------------------------------------
+      match /participants/{uid} {
+        allow read: if true;
+
+        allow create: if isOwner(uid) &&
+                         exists(/databases/$(database)/documents/walls/$(wallId)) &&
+                         isValidParticipant(request.resource.data);
+
+        allow update: if isOwner(uid) &&
+                         isValidParticipant(request.resource.data);
+
+        allow delete: if isInstructor();
+      }
+
+      // ----------------------------------------------------------------------
+      // Takeaways ('draft' instructor-only, 'published' public read, others denied)
+      // ----------------------------------------------------------------------
+      match /takeaways/{docId} {
+        allow read: if docId == 'published' ||
+                       (docId == 'draft' && isInstructor());
+
+        allow create, update: if isInstructor() && (
+          (docId == 'draft' && isValidTakeaway(request.resource.data, wallId, 'draft')) ||
+          (docId == 'published' && isValidTakeaway(request.resource.data, wallId, 'published'))
+        );
+
+        allow delete: if isInstructor() && docId in ['draft', 'published'];
+      }
+    }
+
+    // ========================================================================
+    // Default Deny — Deny all other paths
+    // ========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

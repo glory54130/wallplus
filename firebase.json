@@ -1,0 +1,35 @@
+{
+  "firestore": {
+    "database": "(default)",
+    "location": "asia-east1",
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "apphosting": {
+    "backendId": "wallplus-web",
+    "rootDir": "/",
+    "ignore": [
+      "node_modules",
+      ".git",
+      "firebase-debug.log",
+      "firebase-debug.*.log"
+    ]
+  },
+  "auth": {
+    "providers": {
+      "anonymous": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Wallplus",
+        "supportEmail": "your-email@gmail.com",
+        "authorizedRedirectUris": [
+          "https://your-firebase-project-id.firebaseapp.com/__/auth/handler",
+          "https://your-wallplus-domain.vercel.app",
+          "http://localhost:3000"
+        ]
+      }
+    }
+  }
+}

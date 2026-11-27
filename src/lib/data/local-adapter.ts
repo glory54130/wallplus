@@ -1,0 +1,910 @@
+import { ADMIN_EMAIL } from "@/types/wallplus";
+import type {
+  Comment,
+  Participant,
+  PollVote,
+  Post,
+  Reaction,
+  Section,
+  SectionVisibility,
+  TakeawayDoc,
+  Wall,
+  WallStatus,
+} from "@/types/wallplus";
+import { generateId, generateWallCode } from "@/lib/utils";
+import type {
+  CreatePostInput,
+  DuplicateWallOptions,
+  UpdatePostInput,
+  WallAdapter,
+} from "./wall-service";
+
+interface LocalDbState {
+  walls: Record<string, Wall>;
+  sections: Record<string, Section[]>;
+  posts: Record<string, Post[]>;
+  comments: Record<string, Comment[]>; // key: `${wallId}:${postId}`
+  reactions: Record<string, Reaction[]>; // key: `${wallId}:${postId}`
+  pollVotes: Record<string, PollVote[]>; // key: `${wallId}:${postId}`
+  participants: Record<string, Participant[]>; // key: wallId
+  takeaways: Record<string, TakeawayDoc>; // key: `${wallId}:draft` | `${wallId}:published`
+}
+
+const STORAGE_KEY = "wallplus_local_demo_db_v1";
+const CHANNEL_NAME = "wallplus_local_sync";
+
+let memoryState: LocalDbState | null = null;
+const listeners = new Set<() => void>();
+let bc: BroadcastChannel | null = null;
+
+function createSeedState(): LocalDbState {
+  const now = Date.now();
+  const wallId = "demo-ai-workshop";
+  const sec1 = "sec_warmup";
+  const sec2 = "sec_ideation";
+  const sec3 = "sec_prototype";
+  const sec4 = "sec_reflection";
+
+  const post1 = "post_intro_1";
+  const post2 = "post_poll_1";
+  const post3 = "post_idea_1";
+  const post4 = "post_idea_2";
+  const post5 = "post_hidden_sample";
+
+  return {
+    walls: {
+      [wallId]: {
+        id: wallId,
+        title: "AI 互動工作坊：從靈感到原型實戰",
+        description: "體驗 Wallplus 的 PPT 式逐步區段控制與課後 AI Takeaway 摘要",
+        status: "active",
+        themeId: "aurora",
+        ownerEmail: ADMIN_EMAIL,
+        takeawayStatus: "none",
+        autoLockPrevious: true,
+        createdAt: now - 3600_000,
+        updatedAt: now - 600_000,
+      },
+    },
+    sections: {
+      [wallId]: [
+        {
+          id: sec1,
+          wallId,
+          title: "課前破冰與期望投票",
+          description: "此步驟已完成，已鎖定為唯讀供大家回顧",
+          order: 0,
+          visibility: "locked",
+          createdAt: now - 3500_000,
+          updatedAt: now - 1800_000,
+        },
+        {
+          id: sec2,
+          wallId,
+          title: "工作痛點腦力激盪",
+          description: "現在開放投稿！請分享你最想用 AI 解決的日常流程",
+          order: 1,
+          visibility: "open",
+          createdAt: now - 3400_000,
+          updatedAt: now - 900_000,
+        },
+        {
+          id: sec3,
+          wallId,
+          title: "實作原型與 3 分鐘成果錄影",
+          description: "講師按下「下一步」後才會對學員顯示此區段",
+          order: 2,
+          visibility: "hidden",
+          createdAt: now - 3300_000,
+          updatedAt: now - 3300_000,
+        },
+        {
+          id: sec4,
+          wallId,
+          title: "今日收穫與行動承諾",
+          description: "課堂最後 10 分鐘開放，完成後將由講師執行「下課」產出 Takeaway",
+          order: 3,
+          visibility: "hidden",
+          createdAt: now - 3200_000,
+          updatedAt: now - 3200_000,
+        },
+      ],
+    },
+    posts: {
+      [wallId]: [
+        {
+          id: post1,
+          wallId,
+          sectionId: sec1,
+          authorUid: "demo_instructor",
+          authorName: "示範講師",
+          authorRole: "instructor",
+          title: "歡迎來到 Wallplus 互動教室！",
+          body: "大家可以先看這支短片了解今天的實作目標，等一下我們會一步一步開啟各個區段，完全不用擔心傳錯地方。",
+          color: "violet",
+          pinned: true,
+          attachment: {
+            type: "youtube",
+            url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            youtubeId: "dQw4w9WgXcQ",
+            title: "課程導覽影片範例",
+          },
+          likeCount: 6,
+          commentCount: 1,
+          createdAt: now - 3000_000,
+          updatedAt: now - 3000_000,
+        },
+        {
+          id: post2,
+          wallId,
+          sectionId: sec1,
+          authorUid: "demo_instructor",
+          authorName: "示範講師",
+          authorRole: "instructor",
+          title: "課前快速調查",
+          body: "請問大家平常最常把 AI 用在哪一類任務？",
+          color: "sky",
+          pinned: false,
+          attachment: { type: "poll" },
+          poll: {
+            question: "你目前最常使用 AI 協助哪項工作？",
+            allowMultiple: false,
+            options: [
+              { id: "opt_1", label: "會議記錄與摘要整理" },
+              { id: "opt_2", label: "簡報文案與教學設計" },
+              { id: "opt_3", label: "程式開發與自動化工具" },
+              { id: "opt_4", label: "剛起步，今天想全面認識" },
+            ],
+          },
+          likeCount: 4,
+          commentCount: 0,
+          createdAt: now - 2800_000,
+          updatedAt: now - 2800_000,
+        },
+        {
+          id: post3,
+          wallId,
+          sectionId: sec2,
+          authorUid: "student_alice",
+          authorName: "怡君",
+          authorRole: "student",
+          title: "每次工作坊結束後整理白板重點都要花 2 小時",
+          body: "以前用傳統便利貼牆，學員分享很多好點子，但下課後沒時間整理，學員也帶不走重點，超希望能有一鍵課後精華！",
+          color: "amber",
+          pinned: false,
+          likeCount: 9,
+          commentCount: 2,
+          createdAt: now - 1200_000,
+          updatedAt: now - 1200_000,
+        },
+        {
+          id: post4,
+          wallId,
+          sectionId: sec2,
+          authorUid: "student_kevin",
+          authorName: "凱文",
+          authorRole: "student",
+          title: "學員常常把 Step 3 的作業貼到 Step 1",
+          body: "如果老師可以像放映 PPT 一樣逐步解鎖區段，並自動鎖定上一個區段，課堂秩序跟專注度一定會好很多！",
+          color: "emerald",
+          pinned: false,
+          likeCount: 7,
+          commentCount: 1,
+          createdAt: now - 900_000,
+          updatedAt: now - 900_000,
+        },
+        {
+          id: post5,
+          wallId,
+          sectionId: sec3,
+          authorUid: "demo_instructor",
+          authorName: "示範講師",
+          authorRole: "instructor",
+          title: "【講師課前範例】成果展示格式",
+          body: "此區段目前為「隱藏」狀態，學員看不到；等老師按下「下一步」開放 Step 3 時，學員就能看到這張範例卡片！",
+          color: "rose",
+          pinned: true,
+          likeCount: 0,
+          commentCount: 0,
+          createdAt: now - 2500_000,
+          updatedAt: now - 2500_000,
+        },
+      ],
+    },
+    comments: {
+      [`${wallId}:${post1}`]: [
+        {
+          id: "c_1",
+          postId: post1,
+          authorUid: "student_alice",
+          authorName: "怡君",
+          authorRole: "student",
+          text: "掃 QR Code 直接輸暱稱就能進來超方便！",
+          createdAt: now - 2700_000,
+        },
+      ],
+      [`${wallId}:${post3}`]: [
+        {
+          id: "c_2",
+          postId: post3,
+          authorUid: "student_kevin",
+          authorName: "凱文",
+          authorRole: "student",
+          text: "完全同感！如果有 PDF 可以下載回去給主管看就太棒了。",
+          createdAt: now - 1000_000,
+        },
+        {
+          id: "c_3",
+          postId: post3,
+          authorUid: "demo_instructor",
+          authorName: "示範講師",
+          authorRole: "instructor",
+          text: "今天下課時我會直接按「下課」指令產出 Takeaway 給大家帶回去！",
+          createdAt: now - 800_000,
+        },
+      ],
+      [`${wallId}:${post4}`]: [
+        {
+          id: "c_4",
+          postId: post4,
+          authorUid: "student_mira",
+          authorName: "Mira",
+          authorRole: "student",
+          text: "而且前一個步驟變成唯讀鎖定，還是看得到同學靈感又不會貼錯！",
+          createdAt: now - 700_000,
+        },
+      ],
+    },
+    reactions: {
+      [`${wallId}:${post3}`]: [
+        { uid: "student_kevin", emoji: "❤️", createdAt: now - 1100_000 },
+        { uid: "student_mira", emoji: "❤️", createdAt: now - 1050_000 },
+      ],
+    },
+    pollVotes: {
+      [`${wallId}:${post2}`]: [
+        { uid: "student_alice", optionIds: ["opt_1"], voterName: "怡君", updatedAt: now - 2400_000 },
+        { uid: "student_kevin", optionIds: ["opt_3"], voterName: "凱文", updatedAt: now - 2300_000 },
+        { uid: "student_mira", optionIds: ["opt_2"], voterName: "Mira", updatedAt: now - 2200_000 },
+        { uid: "student_leo", optionIds: ["opt_1"], voterName: "Leo", updatedAt: now - 2100_000 },
+        { uid: "student_amy", optionIds: ["opt_2"], voterName: "Amy", updatedAt: now - 2000_000 },
+      ],
+    },
+    participants: {
+      [wallId]: [
+        { uid: "student_alice", nickname: "怡君", joinedAt: now - 2900_000, lastActiveAt: now - 800_000 },
+        { uid: "student_kevin", nickname: "凱文", joinedAt: now - 2850_000, lastActiveAt: now - 900_000 },
+        { uid: "student_mira", nickname: "Mira", joinedAt: now - 2700_000, lastActiveAt: now - 700_000 },
+        { uid: "student_leo", nickname: "Leo", joinedAt: now - 2600_000, lastActiveAt: now - 2100_000 },
+        { uid: "student_amy", nickname: "Amy", joinedAt: now - 2500_000, lastActiveAt: now - 2000_000 },
+      ],
+    },
+    takeaways: {},
+  };
+}
+
+function getChannel(): BroadcastChannel | null {
+  if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") {
+    return null;
+  }
+  if (!bc) {
+    bc = new BroadcastChannel(CHANNEL_NAME);
+    bc.onmessage = () => {
+      memoryState = null;
+      notifyAll();
+    };
+  }
+  return bc;
+}
+
+function loadState(): LocalDbState {
+  if (memoryState) return memoryState;
+  if (typeof window === "undefined") {
+    memoryState = createSeedState();
+    return memoryState;
+  }
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      memoryState = JSON.parse(raw) as LocalDbState;
+      return memoryState;
+    }
+  } catch {
+    // fallback to seed
+  }
+  memoryState = createSeedState();
+  saveState(memoryState, false);
+  return memoryState;
+}
+
+function saveState(next: LocalDbState, broadcast = true) {
+  memoryState = next;
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Large binary blobs (e.g. recorded video) can exceed localStorage ~5MB quota;
+      // keep live in memory so demo session continues smoothly.
+    }
+    if (broadcast) {
+      getChannel()?.postMessage({ type: "sync", ts: Date.now() });
+    }
+  }
+  notifyAll();
+}
+
+function notifyAll() {
+  listeners.forEach((fn) => fn());
+}
+
+function subscribe(fn: () => void): () => void {
+  if (typeof window !== "undefined") {
+    getChannel();
+  }
+  listeners.add(fn);
+  fn();
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result || ""));
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+export const localAdapter: WallAdapter = {
+  subscribeWalls(cb) {
+    return subscribe(() => {
+      const s = loadState();
+      const list = Object.values(s.walls).sort((a, b) => b.createdAt - a.createdAt);
+      cb(list);
+    });
+  },
+
+  subscribeWall(wallId, cb) {
+    return subscribe(() => {
+      const s = loadState();
+      cb(s.walls[wallId] ? { ...s.walls[wallId] } : null);
+    });
+  },
+
+  async createWall(input) {
+    const s = loadState();
+    const now = Date.now();
+    const wallId = generateWallCode();
+    const wall: Wall = {
+      id: wallId,
+      title: input.title,
+      description: input.description,
+      status: "active",
+      themeId: input.themeId,
+      ownerEmail: input.ownerEmail,
+      takeawayStatus: "none",
+      autoLockPrevious: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const initial = input.initialSections?.length
+      ? input.initialSections
+      : [
+          { title: "課前暖身與自我介紹", description: "請分享你的暱稱與今天最想收穫的事", visibility: "open" as SectionVisibility },
+          { title: "核心主題探索", description: "待講師開放後開始互動", visibility: "hidden" as SectionVisibility },
+          { title: "實作成果分享", description: "上傳作品、截圖或 3 分鐘內錄影", visibility: "hidden" as SectionVisibility },
+        ];
+
+    const sections: Section[] = initial.map((sec, idx) => ({
+      id: generateId("sec"),
+      wallId,
+      title: sec.title,
+      description: sec.description,
+      order: idx,
+      visibility: sec.visibility,
+      createdAt: now + idx,
+      updatedAt: now + idx,
+    }));
+
+    saveState({
+      ...s,
+      walls: { ...s.walls, [wallId]: wall },
+      sections: { ...s.sections, [wallId]: sections },
+      posts: { ...s.posts, [wallId]: [] },
+      participants: { ...s.participants, [wallId]: [] },
+    });
+    return wall;
+  },
+
+  async updateWall(wallId, patch) {
+    const s = loadState();
+    const existing = s.walls[wallId];
+    if (!existing) return;
+    saveState({
+      ...s,
+      walls: {
+        ...s.walls,
+        [wallId]: { ...existing, ...patch, updatedAt: Date.now() },
+      },
+    });
+  },
+
+  async deleteWall(wallId) {
+    const s = loadState();
+    const walls = { ...s.walls };
+    delete walls[wallId];
+    saveState({ ...s, walls });
+  },
+
+  async upgradeWallToShortCode(oldWallId) {
+    const s = loadState();
+    const oldWall = s.walls[oldWallId];
+    if (!oldWall) throw new Error("找不到原課程牆");
+    const newWallId = generateWallCode();
+    const now = Date.now();
+
+    const walls = { ...s.walls };
+    delete walls[oldWallId];
+    walls[newWallId] = { ...oldWall, id: newWallId, updatedAt: now };
+
+    const sections = { ...s.sections };
+    sections[newWallId] = (sections[oldWallId] || []).map((sec) => ({
+      ...sec,
+      wallId: newWallId,
+    }));
+    delete sections[oldWallId];
+
+    const posts = { ...s.posts };
+    posts[newWallId] = (posts[oldWallId] || []).map((p) => ({
+      ...p,
+      wallId: newWallId,
+    }));
+    delete posts[oldWallId];
+
+    saveState({ ...s, walls, sections, posts });
+    return newWallId;
+  },
+
+  async duplicateWall(options: DuplicateWallOptions) {
+    const s = loadState();
+    const srcWall = s.walls[options.sourceWallId];
+    if (!srcWall) throw new Error("找不到要複製的來源課程牆");
+
+    const newWallId = generateWallCode();
+    const now = Date.now();
+    const newWall: Wall = {
+      ...srcWall,
+      id: newWallId,
+      title: options.newTitle.trim() || `${srcWall.title}（複製）`,
+      status: "active",
+      takeawayStatus: "none",
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const srcSections = [...(s.sections[options.sourceWallId] || [])].sort(
+      (a, b) => a.order - b.order
+    );
+    const secIdMap = new Map<string, string>();
+    const newSections: Section[] = srcSections.map((sec, idx) => {
+      const newSecId = generateId("sec");
+      secIdMap.set(sec.id, newSecId);
+      return {
+        ...sec,
+        id: newSecId,
+        wallId: newWallId,
+        order: idx,
+        visibility: options.resetSectionProgress
+          ? idx === 0
+            ? "open"
+            : "hidden"
+          : sec.visibility,
+        createdAt: now + idx,
+        updatedAt: now + idx,
+      };
+    });
+
+    const newPosts: Post[] = [];
+    const nextComments = { ...s.comments };
+
+    if (options.copyPosts !== "none") {
+      const srcPosts = s.posts[options.sourceWallId] || [];
+      for (const p of srcPosts) {
+        if (!secIdMap.has(p.sectionId)) continue;
+        if (options.copyPosts === "instructor_only" && p.authorRole !== "instructor") {
+          continue;
+        }
+        const newPostId = generateId("post");
+        const srcCmts = s.comments[`${options.sourceWallId}:${p.id}`] || [];
+        if (options.copyComments && srcCmts.length > 0) {
+          nextComments[`${newWallId}:${newPostId}`] = srcCmts.map((c) => ({
+            ...c,
+            id: generateId("cmt"),
+            postId: newPostId,
+          }));
+        }
+        newPosts.push({
+          ...p,
+          id: newPostId,
+          wallId: newWallId,
+          sectionId: secIdMap.get(p.sectionId)!,
+          likeCount: 0,
+          commentCount: options.copyComments ? srcCmts.length : 0,
+          updatedAt: now,
+        });
+      }
+    }
+
+    saveState({
+      ...s,
+      walls: { ...s.walls, [newWallId]: newWall },
+      sections: { ...s.sections, [newWallId]: newSections },
+      posts: { ...s.posts, [newWallId]: newPosts },
+      comments: nextComments,
+      participants: { ...s.participants, [newWallId]: [] },
+    });
+
+    return newWall;
+  },
+
+  subscribeSections(wallId, includeHidden, cb) {
+    return subscribe(() => {
+      const s = loadState();
+      const list = [...(s.sections[wallId] || [])]
+        .filter((sec) => includeHidden || sec.visibility !== "hidden")
+        .sort((a, b) => a.order - b.order);
+      cb(list);
+    });
+  },
+
+  async createSection(wallId, input) {
+    const s = loadState();
+    const now = Date.now();
+    const sec: Section = {
+      id: generateId("sec"),
+      wallId,
+      title: input.title,
+      description: input.description || "",
+      order: input.order,
+      visibility: input.visibility || "hidden",
+      createdAt: now,
+      updatedAt: now,
+    };
+    saveState({
+      ...s,
+      sections: {
+        ...s.sections,
+        [wallId]: [...(s.sections[wallId] || []), sec],
+      },
+    });
+    return sec;
+  },
+
+  async updateSection(wallId, sectionId, patch) {
+    const s = loadState();
+    const list = (s.sections[wallId] || []).map((sec) =>
+      sec.id === sectionId ? { ...sec, ...patch, updatedAt: Date.now() } : sec
+    );
+    saveState({
+      ...s,
+      sections: { ...s.sections, [wallId]: list },
+    });
+  },
+
+  async deleteSection(wallId, sectionId) {
+    const s = loadState();
+    saveState({
+      ...s,
+      sections: {
+        ...s.sections,
+        [wallId]: (s.sections[wallId] || []).filter((sec) => sec.id !== sectionId),
+      },
+    });
+  },
+
+  async batchUpdateSectionVisibilities(wallId, updates) {
+    const s = loadState();
+    const map = new Map(updates.map((u) => [u.sectionId, u.visibility]));
+    const now = Date.now();
+    const list = (s.sections[wallId] || []).map((sec) =>
+      map.has(sec.id)
+        ? { ...sec, visibility: map.get(sec.id)!, updatedAt: now }
+        : sec
+    );
+    saveState({
+      ...s,
+      sections: { ...s.sections, [wallId]: list },
+    });
+  },
+
+  async reorderSections(wallId, orderedSectionIds) {
+    const s = loadState();
+    const orderMap = new Map(orderedSectionIds.map((id, idx) => [id, idx]));
+    const now = Date.now();
+    const list = (s.sections[wallId] || []).map((sec) =>
+      orderMap.has(sec.id)
+        ? { ...sec, order: orderMap.get(sec.id)!, updatedAt: now }
+        : sec
+    );
+    saveState({
+      ...s,
+      sections: { ...s.sections, [wallId]: list },
+    });
+  },
+
+  subscribePosts(wallId, cb) {
+    return subscribe(() => {
+      const s = loadState();
+      const list = [...(s.posts[wallId] || [])].sort((a, b) => b.createdAt - a.createdAt);
+      cb(list);
+    });
+  },
+
+  async createPost(input: CreatePostInput) {
+    const s = loadState();
+    const now = Date.now();
+    const post: Post = {
+      id: generateId("post"),
+      wallId: input.wallId,
+      sectionId: input.sectionId,
+      authorUid: input.authorUid,
+      authorName: input.authorName,
+      authorRole: input.authorRole,
+      title: input.title,
+      body: input.body,
+      color: input.color,
+      pinned: false,
+      attachment: input.attachment,
+      poll: input.poll,
+      likeCount: 0,
+      commentCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    saveState({
+      ...s,
+      posts: {
+        ...s.posts,
+        [input.wallId]: [post, ...(s.posts[input.wallId] || [])],
+      },
+    });
+    return post;
+  },
+
+  async updatePost(wallId, postId, patch: UpdatePostInput) {
+    const s = loadState();
+    const list = (s.posts[wallId] || []).map((p) =>
+      p.id === postId ? { ...p, ...patch, updatedAt: Date.now() } : p
+    );
+    saveState({
+      ...s,
+      posts: { ...s.posts, [wallId]: list },
+    });
+  },
+
+  async deletePost(wallId, postId) {
+    const s = loadState();
+    saveState({
+      ...s,
+      posts: {
+        ...s.posts,
+        [wallId]: (s.posts[wallId] || []).filter((p) => p.id !== postId),
+      },
+    });
+  },
+
+  subscribeComments(wallId, postId, cb) {
+    return subscribe(() => {
+      const s = loadState();
+      const key = `${wallId}:${postId}`;
+      cb([...(s.comments[key] || [])].sort((a, b) => a.createdAt - b.createdAt));
+    });
+  },
+
+  async getAllCommentsForWall(wallId, postIds) {
+    const s = loadState();
+    const res: Record<string, Comment[]> = {};
+    for (const postId of postIds) {
+      res[postId] = [...(s.comments[`${wallId}:${postId}`] || [])];
+    }
+    return res;
+  },
+
+  async addComment(wallId, postId, input) {
+    const s = loadState();
+    const key = `${wallId}:${postId}`;
+    const comment: Comment = {
+      id: generateId("cmt"),
+      postId,
+      authorUid: input.authorUid,
+      authorName: input.authorName,
+      authorRole: input.authorRole,
+      text: input.text,
+      createdAt: Date.now(),
+    };
+    const nextComments = [...(s.comments[key] || []), comment];
+    const nextPosts = (s.posts[wallId] || []).map((p) =>
+      p.id === postId ? { ...p, commentCount: nextComments.length } : p
+    );
+    saveState({
+      ...s,
+      comments: { ...s.comments, [key]: nextComments },
+      posts: { ...s.posts, [wallId]: nextPosts },
+    });
+  },
+
+  async deleteComment(wallId, postId, commentId) {
+    const s = loadState();
+    const key = `${wallId}:${postId}`;
+    const nextComments = (s.comments[key] || []).filter((c) => c.id !== commentId);
+    const nextPosts = (s.posts[wallId] || []).map((p) =>
+      p.id === postId ? { ...p, commentCount: nextComments.length } : p
+    );
+    saveState({
+      ...s,
+      comments: { ...s.comments, [key]: nextComments },
+      posts: { ...s.posts, [wallId]: nextPosts },
+    });
+  },
+
+  subscribeReactions(wallId, postId, cb) {
+    return subscribe(() => {
+      const s = loadState();
+      cb([...(s.reactions[`${wallId}:${postId}`] || [])]);
+    });
+  },
+
+  async toggleReaction(wallId, postId, uid, emoji = "❤️") {
+    const s = loadState();
+    const key = `${wallId}:${postId}`;
+    const current = s.reactions[key] || [];
+    const exists = current.some((r) => r.uid === uid);
+    const nextReactions = exists
+      ? current.filter((r) => r.uid !== uid)
+      : [...current, { uid, emoji, createdAt: Date.now() }];
+    const delta = exists ? -1 : 1;
+    const nextPosts = (s.posts[wallId] || []).map((p) =>
+      p.id === postId ? { ...p, likeCount: Math.max(0, p.likeCount + delta) } : p
+    );
+    saveState({
+      ...s,
+      reactions: { ...s.reactions, [key]: nextReactions },
+      posts: { ...s.posts, [wallId]: nextPosts },
+    });
+  },
+
+  subscribePollVotes(wallId, postId, cb) {
+    return subscribe(() => {
+      const s = loadState();
+      cb([...(s.pollVotes[`${wallId}:${postId}`] || [])]);
+    });
+  },
+
+  async getAllPollVotesForWall(wallId, postIds) {
+    const s = loadState();
+    const res: Record<string, PollVote[]> = {};
+    for (const postId of postIds) {
+      res[postId] = [...(s.pollVotes[`${wallId}:${postId}`] || [])];
+    }
+    return res;
+  },
+
+  async castPollVote(wallId, postId, uid, voterName, optionIds) {
+    const s = loadState();
+    const key = `${wallId}:${postId}`;
+    const current = (s.pollVotes[key] || []).filter((v) => v.uid !== uid);
+    const nextVotes: PollVote[] = [
+      ...current,
+      { uid, optionIds, voterName, updatedAt: Date.now() },
+    ];
+    saveState({
+      ...s,
+      pollVotes: { ...s.pollVotes, [key]: nextVotes },
+    });
+  },
+
+  subscribeParticipants(wallId, cb) {
+    return subscribe(() => {
+      const s = loadState();
+      cb([...(s.participants[wallId] || [])]);
+    });
+  },
+
+  async registerParticipant(wallId, uid, nickname) {
+    const s = loadState();
+    const now = Date.now();
+    const current = s.participants[wallId] || [];
+    const idx = current.findIndex((p) => p.uid === uid);
+    const next =
+      idx >= 0
+        ? current.map((p, i) => (i === idx ? { ...p, nickname, lastActiveAt: now } : p))
+        : [...current, { uid, nickname, joinedAt: now, lastActiveAt: now }];
+    saveState({
+      ...s,
+      participants: { ...s.participants, [wallId]: next },
+    });
+  },
+
+  async uploadMedia(_wallId, _authorUid, file, fileName) {
+    const url =
+      file.size <= 2 * 1024 * 1024
+        ? await blobToDataUrl(file)
+        : URL.createObjectURL(file);
+    return {
+      url,
+      fileName,
+      mimeType: file.type || "application/octet-stream",
+      fileSize: file.size,
+    };
+  },
+
+  subscribeTakeaway(wallId, kind, cb) {
+    return subscribe(() => {
+      const s = loadState();
+      const doc = s.takeaways[`${wallId}:${kind}`] || null;
+      cb(doc ? { ...doc } : null);
+    });
+  },
+
+  async saveTakeawayDraft(wallId, takeawayDoc) {
+    const s = loadState();
+    const existingWall = s.walls[wallId];
+    if (!existingWall) return;
+    saveState({
+      ...s,
+      takeaways: {
+        ...s.takeaways,
+        [`${wallId}:draft`]: { ...takeawayDoc, status: "draft", updatedAt: Date.now() },
+      },
+      walls: {
+        ...s.walls,
+        [wallId]: { ...existingWall, takeawayStatus: "draft", updatedAt: Date.now() },
+      },
+    });
+  },
+
+  async publishTakeaway(wallId, takeawayDoc) {
+    const s = loadState();
+    const existingWall = s.walls[wallId];
+    if (!existingWall) return;
+    const now = Date.now();
+    const published: TakeawayDoc = {
+      ...takeawayDoc,
+      status: "published",
+      publishedAt: now,
+      updatedAt: now,
+    };
+    saveState({
+      ...s,
+      takeaways: {
+        ...s.takeaways,
+        [`${wallId}:published`]: published,
+        [`${wallId}:draft`]: { ...published, status: "draft" },
+      },
+      walls: {
+        ...s.walls,
+        [wallId]: {
+          ...existingWall,
+          takeawayStatus: "published",
+          status: "dismissed",
+          updatedAt: now,
+        },
+      },
+    });
+  },
+
+  async setWallStatus(wallId, status: WallStatus) {
+    const s = loadState();
+    const existingWall = s.walls[wallId];
+    if (!existingWall) return;
+    saveState({
+      ...s,
+      walls: {
+        ...s.walls,
+        [wallId]: { ...existingWall, status, updatedAt: Date.now() },
+      },
+    });
+  },
+};

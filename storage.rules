@@ -1,0 +1,37 @@
+rules_version = '2';
+
+// 注意：若使用 Firebase Storage，部署前請將下方 your-email@gmail.com 改為您的講師 Google Email
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isInstructor() {
+      return request.auth != null
+        && request.auth.token.email == 'your-email@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Wallplus uploads: walls/{wallId}/uploads/{authorUid}/{fileName}
+    match /walls/{wallId}/uploads/{authorUid}/{fileName} {
+      // Publicly readable for classroom participants viewing attachments
+      allow read: if true;
+
+      // Authenticated users (students via Anonymous Auth or Instructor) may upload
+      // up to 50MB into their own uid folder
+      allow create, update: if isSignedIn()
+        && (request.auth.uid == authorUid || isInstructor())
+        && request.resource.size <= 50 * 1024 * 1024;
+
+      // Owner or Instructor may delete uploaded media
+      allow delete: if isSignedIn()
+        && (request.auth.uid == authorUid || isInstructor());
+    }
+
+    // Deny all other paths by default
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

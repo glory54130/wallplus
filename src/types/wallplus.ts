@@ -1,0 +1,361 @@
+export type WallStatus = "active" | "dismissed";
+
+export type SectionVisibility = "hidden" | "open" | "locked";
+
+export type TakeawayStatus = "none" | "draft" | "published";
+
+export type AuthorRole = "instructor" | "student";
+
+/**
+ * Exact 16 attachment types retained from the user's Padlet menu screenshot
+ * (Padlet renamed to Wallplus; AI Image, AI Speech, Spotify, Padlet Arcade, OneDrive excluded).
+ */
+export type AttachmentType =
+  | "wallplus"
+  | "upload"
+  | "link"
+  | "camera"
+  | "video"
+  | "audio"
+  | "screen"
+  | "draw"
+  | "poll"
+  | "gdrive"
+  | "album"
+  | "image_search"
+  | "gif"
+  | "youtube"
+  | "web_search"
+  | "location";
+
+export interface WallTheme {
+  id: string;
+  name: string;
+  bgClass: string;
+  imageUrl?: string;
+  accentHex: string;
+  isLight: boolean;
+}
+
+export interface Wall {
+  id: string;
+  title: string;
+  description: string;
+  status: WallStatus;
+  themeId: string;
+  ownerEmail: string;
+  takeawayStatus: TakeawayStatus;
+  autoLockPrevious: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Section {
+  id: string;
+  wallId: string;
+  title: string;
+  description: string;
+  order: number;
+  visibility: SectionVisibility;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PostAttachment {
+  type: AttachmentType;
+  url?: string;
+  urls?: string[]; // for album (multi-image)
+  fileName?: string;
+  mimeType?: string;
+  fileSize?: number;
+  title?: string;
+  description?: string;
+  thumbnailUrl?: string;
+  durationSec?: number; // for audio / video / screen (max 180s)
+  linkedWallId?: string;
+  linkedWallTitle?: string;
+  youtubeId?: string;
+  gdriveFileId?: string;
+  lat?: number;
+  lng?: number;
+  placeName?: string;
+  address?: string;
+}
+
+export interface PollOption {
+  id: string;
+  label: string;
+}
+
+export interface PollData {
+  question: string;
+  allowMultiple: boolean;
+  options: PollOption[];
+}
+
+export interface Post {
+  id: string;
+  wallId: string;
+  sectionId: string;
+  authorUid: string;
+  authorName: string;
+  authorRole: AuthorRole;
+  title: string;
+  body: string;
+  color: CardColorId;
+  pinned: boolean;
+  attachment?: PostAttachment;
+  poll?: PollData;
+  likeCount: number;
+  commentCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Comment {
+  id: string;
+  postId: string;
+  authorUid: string;
+  authorName: string;
+  authorRole: AuthorRole;
+  text: string;
+  createdAt: number;
+}
+
+export interface Reaction {
+  uid: string;
+  emoji: string;
+  createdAt: number;
+}
+
+export interface PollVote {
+  uid: string;
+  optionIds: string[];
+  voterName: string;
+  updatedAt: number;
+}
+
+export interface Participant {
+  uid: string;
+  nickname: string;
+  joinedAt: number;
+  lastActiveAt: number;
+}
+
+export interface TakeawayStats {
+  participantCount: number;
+  postCount: number;
+  commentCount: number;
+  reactionCount: number;
+  pollVoteCount: number;
+  sectionBreakdown: Array<{
+    sectionTitle: string;
+    postCount: number;
+  }>;
+  topPosts: Array<{
+    title: string;
+    authorName: string;
+    likeCount: number;
+    commentCount: number;
+  }>;
+}
+
+export interface TakeawayDoc {
+  wallId: string;
+  wallTitle: string;
+  status: "draft" | "published";
+  markdown: string;
+  stats: TakeawayStats;
+  generatedByModel: string;
+  generatedAt: number;
+  updatedAt: number;
+  publishedAt?: number;
+}
+
+export type CardColorId =
+  | "white"
+  | "rose"
+  | "amber"
+  | "emerald"
+  | "sky"
+  | "violet";
+
+export const CARD_COLORS: Array<{
+  id: CardColorId;
+  label: string;
+  bg: string;
+  border: string;
+  swatch: string;
+}> = [
+  { id: "white", label: "純白", bg: "bg-white", border: "border-slate-200/90", swatch: "#ffffff" },
+  { id: "rose", label: "暖粉", bg: "bg-rose-50/90", border: "border-rose-200/80", swatch: "#ffe4e6" },
+  { id: "amber", label: "晨光", bg: "bg-amber-50/90", border: "border-amber-200/80", swatch: "#fef3c7" },
+  { id: "emerald", label: "薄荷", bg: "bg-emerald-50/90", border: "border-emerald-200/80", swatch: "#d1fae5" },
+  { id: "sky", label: "晴空", bg: "bg-sky-50/90", border: "border-sky-200/80", swatch: "#e0f2fe" },
+  { id: "violet", label: "薰衣草", bg: "bg-violet-50/90", border: "border-violet-200/80", swatch: "#ede9fe" },
+];
+
+export const WALL_THEMES: WallTheme[] = [
+  // Featured generated crisp wallpapers
+  {
+    id: "wp-botanical-leaves",
+    name: "森系綠葉",
+    bgClass: "bg-emerald-950",
+    imageUrl: "/wallpapers/botanical-leaves.jpg",
+    accentHex: "#10b981",
+    isLight: false,
+  },
+  {
+    id: "wp-pastel-clouds",
+    name: "晨光雲朵",
+    bgClass: "bg-sky-100",
+    imageUrl: "/wallpapers/pastel-clouds.jpg",
+    accentHex: "#38bdf8",
+    isLight: true,
+  },
+  {
+    id: "wp-watercolor-meadow",
+    name: "日系水彩",
+    bgClass: "bg-teal-50",
+    imageUrl: "/wallpapers/watercolor-meadow.jpg",
+    accentHex: "#14b8a6",
+    isLight: true,
+  },
+  {
+    id: "wp-warm-studio-wood",
+    name: "北歐木紋",
+    bgClass: "bg-amber-50",
+    imageUrl: "/wallpapers/warm-studio-wood.jpg",
+    accentHex: "#d97706",
+    isLight: true,
+  },
+  {
+    id: "wp-sunny-bokeh",
+    name: "陽光林影",
+    bgClass: "bg-lime-50",
+    imageUrl: "/wallpapers/sunny-botanical-bokeh.jpg",
+    accentHex: "#65a30d",
+    isLight: true,
+  },
+  {
+    id: "wp-pastel-geo",
+    name: "北歐幾何",
+    bgClass: "bg-rose-50",
+    imageUrl: "/wallpapers/pastel-geometric.jpg",
+    accentHex: "#f43f5e",
+    isLight: true,
+  },
+  // Bright & fresh gradients
+  {
+    id: "sunlit-mint",
+    name: "薄荷清晨",
+    bgClass: "bg-gradient-to-br from-emerald-100 via-teal-50 to-cyan-100",
+    accentHex: "#0d9488",
+    isLight: true,
+  },
+  {
+    id: "sky-breeze",
+    name: "晴空微風",
+    bgClass: "bg-gradient-to-br from-sky-100 via-blue-50 to-indigo-100",
+    accentHex: "#2563eb",
+    isLight: true,
+  },
+  {
+    id: "peach-blossom",
+    name: "蜜桃晨曦",
+    bgClass: "bg-gradient-to-br from-rose-100 via-orange-50 to-amber-100",
+    accentHex: "#f43f5e",
+    isLight: true,
+  },
+  {
+    id: "butter-cream",
+    name: "奶油暖陽",
+    bgClass: "bg-gradient-to-br from-amber-100 via-yellow-50 to-lime-100",
+    accentHex: "#d97706",
+    isLight: true,
+  },
+  {
+    id: "lavender-mist",
+    name: "薰衣草霧",
+    bgClass: "bg-gradient-to-br from-violet-100 via-purple-50 to-fuchsia-100",
+    accentHex: "#7c3aed",
+    isLight: true,
+  },
+  {
+    id: "paper",
+    name: "溫潤書頁",
+    bgClass: "bg-gradient-to-br from-stone-100 via-amber-50/60 to-slate-100",
+    accentHex: "#d97706",
+    isLight: true,
+  },
+  {
+    id: "cork-warm",
+    name: "教室軟木",
+    bgClass: "bg-gradient-to-br from-amber-200/80 via-orange-100 to-yellow-100",
+    accentHex: "#b45309",
+    isLight: true,
+  },
+  {
+    id: "botanical",
+    name: "翠綠漸層",
+    bgClass: "bg-gradient-to-br from-emerald-700 via-teal-700 to-green-800",
+    accentHex: "#34d399",
+    isLight: false,
+  },
+  {
+    id: "ocean-wave",
+    name: "蔚藍海灣",
+    bgClass: "bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-600",
+    accentHex: "#38bdf8",
+    isLight: false,
+  },
+  {
+    id: "coral-sunset",
+    name: "珊瑚晚霞",
+    bgClass: "bg-gradient-to-br from-rose-500 via-orange-500 to-amber-500",
+    accentHex: "#fb7185",
+    isLight: false,
+  },
+  {
+    id: "berry-pop",
+    name: "莓果派對",
+    bgClass: "bg-gradient-to-br from-fuchsia-600 via-purple-600 to-indigo-700",
+    accentHex: "#e879f9",
+    isLight: false,
+  },
+  {
+    id: "aurora",
+    name: "晨霧極光",
+    bgClass: "bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900",
+    accentHex: "#818cf8",
+    isLight: false,
+  },
+  {
+    id: "ocean",
+    name: "靜謐深海",
+    bgClass: "bg-gradient-to-br from-cyan-950 via-slate-900 to-teal-950",
+    accentHex: "#2dd4bf",
+    isLight: false,
+  },
+  {
+    id: "forest",
+    name: "松林微光",
+    bgClass: "bg-gradient-to-br from-emerald-950 via-slate-900 to-stone-900",
+    accentHex: "#34d399",
+    isLight: false,
+  },
+  {
+    id: "sunset",
+    name: "暮色暖橘",
+    bgClass: "bg-gradient-to-br from-rose-950 via-slate-900 to-amber-950",
+    accentHex: "#fb7185",
+    isLight: false,
+  },
+];
+
+export const ADMIN_EMAIL = (
+  process.env.NEXT_PUBLIC_ADMIN_EMAIL || ""
+).trim();
+
+export const MAX_RECORDING_SECONDS = 180; // 3 minutes limit
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
