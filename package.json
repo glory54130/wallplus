@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Wallplus — 支援 PPT 式逐步呈現區段控制、16 種多媒體共創附件與「下課」AI Takeaway 摘要的互動教學協作牆",
   "author": "莊惠如",
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",

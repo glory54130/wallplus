@@ -25,7 +25,7 @@ export function CopyrightFooter({
     >
       <p>
         © 2026 莊惠如 · <span className="font-semibold">Wallplus</span> 互動教學協作牆 ·
-        Licensed under the MIT License
+        PolyForm Noncommercial 1.0.0（非商業免費授權）
       </p>
     </footer>
   );

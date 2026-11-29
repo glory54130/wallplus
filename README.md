@@ -2,7 +2,7 @@
 
 > 一套專為「單一講師 × 百人以下小班課堂」設計的開源即時互動協作牆（類 Padlet），主打 **PPT 式逐步呈現區段控制**、**16 種豐富多媒體共創附件**、**零註冊掃碼加入** 與 **「下課」一鍵 AI Takeaway 摘要**，並且可全程以 **零費用、免綁信用卡** 的免費雲端方案完成部署。
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-indigo.svg)](./LICENSE)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-amber.svg)](./LICENSE)
 [![Next.js](https://img.shields.io/badge/Next.js-15-black)](https://nextjs.org/)
 [![Firebase](https://img.shields.io/badge/Firebase-Spark%20Free-FFCA28)](https://firebase.google.com/)
 [![Supabase](https://img.shields.io/badge/Supabase-Storage%20Free-3ECF8E)](https://supabase.com/)
@@ -139,7 +139,8 @@ src/
 
 ## 授權與版權宣告
 
-本專案採用 **[MIT License](./LICENSE)** 開源授權。
+本專案採用 **[PolyForm Noncommercial License 1.0.0](./LICENSE)** 非商業開源授權。
 
 > **Copyright © 2026 莊惠如**  
-> 歡迎自由使用、修改、分享與自架於您的教學與工作坊課堂中，使用或散布時請保留原版權宣告與授權條款。
+> - ✅ **免費使用對象**：個人、各級學校與教育機構、公立研究機構、政府機關與非營利組織，皆可免費使用、修改與自架於教學與研習中（須保留原版權宣告與授權條款）。  
+> - ⚠️ **商業用途須另行授權**：補習班、營利教育機構、企業內訓、商業付費工作坊／付費線上課程，或將本專案修改重製用於營利服務，請先聯繫作者取得商業授權。

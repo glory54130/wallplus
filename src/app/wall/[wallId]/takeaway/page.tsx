@@ -183,7 +183,7 @@ export default function PublishedTakeawayPage() {
             <div className="border-t border-slate-100 bg-slate-50 px-8 py-4 text-center text-xs text-slate-400">
               由 Wallplus 互動教學協作牆產生 · 願你把今天的收穫帶回日常實踐！
               <span className="mt-1 block text-[11px] text-slate-400/80">
-                © 2026 莊惠如 · Wallplus · MIT License
+                © 2026 莊惠如 · Wallplus · PolyForm Noncommercial 1.0.0
               </span>
             </div>
           </article>
