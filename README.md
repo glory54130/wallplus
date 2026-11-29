@@ -1,6 +1,6 @@
 # Wallplus — 互動教學協作牆
 
-> 一套專為「單一講師 × 百人以下小班課堂」設計的開源即時互動協作牆（類 Padlet），主打 **PPT 式逐步呈現區段控制**、**16 種豐富多媒體共創附件**、**零註冊掃碼加入** 與 **「下課」一鍵 AI Takeaway 摘要**，並且可全程以 **零費用、免綁信用卡** 的免費雲端方案完成部署。
+> 一套專為「單一講師 × 百人以下小班課堂」設計的開源即時互動協作牆，主打 **PPT 式逐步呈現區段控制**、**一鍵截圖即時出題（6 大互動題型）**、**即時彈幕與文字雲大屏**、**15 種多媒體全班共創附件**、**零註冊掃碼加入** 與 **「下課」全融合 AI Takeaway 摘要**，並且可全程以 **零費用、免綁信用卡** 的免費雲端方案完成部署。
 
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-amber.svg)](./LICENSE)
 [![Next.js](https://img.shields.io/badge/Next.js-15-black)](https://nextjs.org/)
@@ -114,17 +114,19 @@ src/
 │   ├── page.tsx                     # 首頁（學員輸入 6 碼加入 / 講師入口）
 │   ├── admin/page.tsx               # 講師課程管理後台（建立、編輯、複製牆、QR Code）
 │   ├── wall/[wallId]/page.tsx       # 即時互動牆主畫面（PPT 放映列、拖曳排序與卡片移動）
-│   ├── wall/[wallId]/takeaway/      # 課後 AI Takeaway 獨立分享與 PDF 列印頁
+│   ├── wall/[wallId]/live/          # 專屬大屏投影頁（飛彈幕、即時文字雲與互動題統計）
+│   ├── wall/[wallId]/takeaway/      # 課後全融合 AI Takeaway 獨立分享與 PDF 列印頁
 │   └── api/
-│       ├── takeaway/                # Gemini API AI 摘要端點（含多模型備援）
+│       ├── takeaway/                # Gemini API 全融合 AI 摘要端點（含講師洞察與多模型備援）
 │       ├── upload/                  # Supabase Storage 簽章直傳與代理上傳
 │       ├── search/                  # 4 組免 Key 站內搜尋 API（YouTube / 影像 / GIF / 網頁）
 │       └── link-preview/            # 網頁 OpenGraph 預覽擷取
 ├── components/
-│   ├── attachments/                 # 相機、錄影、錄音、螢幕錄製、全螢幕手繪、投票、搜尋格等
-│   ├── PresenterBar.tsx             # 講師 PPT 逐步放映與背景主題切換列
+│   ├── attachments/                 # 相機、錄影、錄音、螢幕錄製、全螢幕手繪（含疊圖）、搜尋格等
+│   ├── live/                        # 截圖出題台、6 題型即時統計、學員作答彈窗、彈幕與文字雲
+│   ├── PresenterBar.tsx             # 講師 PPT 逐步放映、截圖出題、彈幕、大屏投影與主題切換列
 │   ├── SectionColumn.tsx            # 區段欄位與單張貼文拖曳放置區
-│   ├── PostCard.tsx                 # 卡片渲染（16 種附件、Google Drive 內嵌預覽、留言、投票）
+│   ├── PostCard.tsx                 # 卡片渲染（15 種附件、Google Drive 內嵌預覽、留言）
 │   ├── PostComposerModal.tsx        # 發文與附件編輯彈窗
 │   ├── TakeawayDrawerModal.tsx      # 「下課」AI Takeaway 審稿與發佈視窗
 │   └── CopyrightFooter.tsx          # 版權頁尾宣告

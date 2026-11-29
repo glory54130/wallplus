@@ -7,10 +7,12 @@ import {
   ArrowRight,
   GraduationCap,
   Layers,
+  MessageSquare,
   Presentation,
   QrCode,
   Sparkles,
   Video,
+  Zap,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { CopyrightFooter } from "@/components/CopyrightFooter";
@@ -51,8 +53,8 @@ export default function HomePage() {
           </h1>
 
           <p className="mt-5 text-base leading-relaxed text-slate-300 sm:text-lg">
-            Wallplus 讓講師逐步解鎖區段、學員掃 QR Code 免註冊即時共創，下課時一鍵生成
-            AI 互動精華 Takeaway，把整堂課的靈感完整帶回家。
+            Wallplus 結合 PPT 式逐步解鎖區段、一鍵截圖即時出題、彈幕文字雲大屏與 15 種多媒體全班共創，
+            下課時一鍵生成全融合 AI Takeaway，把整堂課的互動與靈感完整帶回家。
           </p>
 
           {/* Quick Actions */}
@@ -96,8 +98,8 @@ export default function HomePage() {
           </form>
         </div>
 
-        {/* 4 Core Feature Cards */}
-        <div className="mt-20 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        {/* 6 Core Feature Cards */}
+        <div className="mt-20 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           <div className="rounded-3xl border border-white/10 bg-white/5 p-6 backdrop-blur-sm">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-500/20 text-indigo-300">
               <Presentation className="h-6 w-6" />
@@ -109,12 +111,32 @@ export default function HomePage() {
           </div>
 
           <div className="rounded-3xl border border-white/10 bg-white/5 p-6 backdrop-blur-sm">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-300">
+              <Zap className="h-6 w-6" />
+            </div>
+            <h3 className="mt-4 text-lg font-bold">截圖即時出題（6 大題型）</h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              一鍵截取簡報畫面或 Ctrl+V 貼圖，立即推送投票、選擇題、問答文字雲、評分、圖上點選與電寫疊圖作答。
+            </p>
+          </div>
+
+          <div className="rounded-3xl border border-white/10 bg-white/5 p-6 backdrop-blur-sm">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-violet-500/20 text-violet-300">
+              <MessageSquare className="h-6 w-6" />
+            </div>
+            <h3 className="mt-4 text-lg font-bold">即時彈幕與文字雲大屏</h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              學員可隨時發送實名／匿名彩色彈幕提問，講師可釘選問題並搭配專屬大屏投影頁即時呈現繁中文字雲。
+            </p>
+          </div>
+
+          <div className="rounded-3xl border border-white/10 bg-white/5 p-6 backdrop-blur-sm">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-500/20 text-sky-300">
               <Video className="h-6 w-6" />
             </div>
-            <h3 className="mt-4 text-lg font-bold">16 種豐富附件共創</h3>
+            <h3 className="mt-4 text-lg font-bold">15 種豐富附件全班共創</h3>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
-              內建拍照、3 分鐘錄影與螢幕錄製、錄音、手繪塗鴉、相簿、即時投票、YouTube、Google Drive、地點與 Wallplus 互連。
+              內建拍照、3 分鐘錄影與螢幕錄製、錄音、多色手繪、相簿、Google Drive 內嵌與免 Key 站內搜尋 YouTube／圖片／GIF／網頁，全班公開互看互評。
             </p>
           </div>
 
@@ -124,7 +146,7 @@ export default function HomePage() {
             </div>
             <h3 className="mt-4 text-lg font-bold">掃碼免註冊秒加入</h3>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
-              支援百人以下小班即時協作。學員掃 QR Code 輸入暱稱即可發文互動，零教學摩擦。
+              支援百人以下小班即時協作。學員掃 QR Code 或輸入 6 碼短代碼填暱稱即可發文、作答與發彈幕，零教學摩擦。
             </p>
           </div>
 
@@ -132,9 +154,9 @@ export default function HomePage() {
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-300">
               <GraduationCap className="h-6 w-6" />
             </div>
-            <h3 className="mt-4 text-lg font-bold">「下課」AI Takeaway</h3>
+            <h3 className="mt-4 text-lg font-bold">「下課」全融合 AI Takeaway</h3>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
-              課程結束一鍵下課，自動彙整貼文、留言與投票，由講師預覽微調後發佈，學員可匯出 PDF／Markdown 帶回家。
+              一鍵彙整全班共創作品、即時互動截圖與統計、彈幕提問焦點，區分學員版與講師專屬教學洞察，支援 PDF／Markdown 帶回家。
             </p>
           </div>
         </div>
