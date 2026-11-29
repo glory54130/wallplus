@@ -33,6 +33,9 @@ rules_version = '2';
 //   - ownerEmail: string (required, valid email <= 120 chars, immutable)
 //   - takeawayStatus: string (required, 'none' | 'draft' | 'published')
 //   - autoLockPrevious: bool (required)
+//   - danmakuEnabled: bool (optional, defaults to true when absent)
+//   - danmakuAnonymous: bool (optional)
+//   - activeActivityId: string | null (optional, <= 120 chars)
 //   - createdAt: number (required, > 0, immutable)
 //   - updatedAt: number (required, > 0)
 //
@@ -89,11 +92,54 @@ rules_version = '2';
 //   - wallTitle: string (required, 0..200 chars)
 //   - status: string (required, 'draft' | 'published', matches docId)
 //   - markdown: string (required, 0..100000 chars)
+//   - instructorMarkdown: string (optional, 0..30000 chars)
+//   - includeInstructorInsights: bool (optional)
 //   - stats: map (required, bounded TakeawayStats)
 //   - generatedByModel: string (required, 0..100 chars)
 //   - generatedAt: number (required, > 0)
 //   - updatedAt: number (required, > 0)
 //   - publishedAt: number (optional, > 0)
+//
+// Collection: walls/{wallId}/activities/{activityId}
+//   - wallId: string (required, == wallId, immutable)
+//   - type: string (required, 'poll' | 'choice' | 'short_answer' | 'rating' | 'hotspot' | 'handwriting')
+//   - title: string (required, 0..200 chars)
+//   - status: string (required, 'active' | 'revealed' | 'closed')
+//   - prompt: string (optional, 0..1000 chars)
+//   - screenshotUrl: string | null (optional, valid URL/path <= 2000 chars)
+//   - options: list (optional, <= 10 items)
+//   - allowMultiple: bool (optional)
+//   - correctOptions: list (optional, <= 10 items)
+//   - ratingMax: int (optional, 5 | 10)
+//   - summary: map (optional, <= 50 keys)
+//   - archivedToSectionId: string | null (optional, <= 120 chars)
+//   - archivedPostId: string | null (optional, <= 120 chars)
+//   - createdAt: number (required, > 0, immutable)
+//   - updatedAt: number (optional, > 0)
+//   - revealedAt: number | null (optional, > 0)
+//   - closedAt: number | null (optional, > 0)
+//   - archivedAt: number | null (optional, > 0)
+//
+// Collection: walls/{wallId}/activities/{activityId}/responses/{uid}
+//   - authorName: string (required, 1..40 chars)
+//   - updatedAt: number (required, > 0)
+//   - selectedOptions: list (optional, <= 10 items, each string <= 200 chars or int 0..9)
+//   - text: string (optional, 0..1000 chars)
+//   - rating: number (optional, 1..10)
+//   - point: map (optional, { x: number 0..1, y: number 0..1 })
+//   - drawingUrl: string (optional, valid URL/path <= 2000 chars)
+//   - isCorrect: bool (optional)
+//
+// Collection: walls/{wallId}/danmaku/{msgId}
+//   - wallId: string (required, == wallId, immutable)
+//   - authorUid: string (required, 1..128 chars, immutable)
+//   - authorName: string (required, 1..40 chars)
+//   - isAnonymous: bool (required)
+//   - text: string (required, 1..120 chars)
+//   - color: string (required, 0..20 chars)
+//   - createdAt: number (required, > 0, immutable)
+//   - pinned: bool (optional, must be false on student create)
+//   - answered: bool (optional, must be false on student create)
 //
 // ============================================================================
 
@@ -168,6 +214,45 @@ service cloud.firestore {
       return sectionDoc.data.wallId == wallId && sectionDoc.data.visibility == 'open';
     }
 
+    function activityIsActive(wallId, activityId) {
+      let activityDoc = get(/databases/$(database)/documents/walls/$(wallId)/activities/$(activityId));
+      return activityDoc.data.wallId == wallId && activityDoc.data.status == 'active';
+    }
+
+    function danmakuIsEnabled(wallId) {
+      let wallData = get(/databases/$(database)/documents/walls/$(wallId)).data;
+      return !('danmakuEnabled' in wallData) || wallData.danmakuEnabled == true;
+    }
+
+    function isValidOptionItem(list, idx) {
+      return list.size() <= idx ||
+             (list[idx] is string && list[idx].size() <= 200) ||
+             (list[idx] is int && list[idx] >= 0 && list[idx] < 10);
+    }
+
+    function isValidOptionIdList(list) {
+      return list is list &&
+             list.size() <= 10 &&
+             isValidOptionItem(list, 0) &&
+             isValidOptionItem(list, 1) &&
+             isValidOptionItem(list, 2) &&
+             isValidOptionItem(list, 3) &&
+             isValidOptionItem(list, 4) &&
+             isValidOptionItem(list, 5) &&
+             isValidOptionItem(list, 6) &&
+             isValidOptionItem(list, 7) &&
+             isValidOptionItem(list, 8) &&
+             isValidOptionItem(list, 9);
+    }
+
+    function isValidPoint(point) {
+      return point is map &&
+             point.keys().hasOnly(['x', 'y']) &&
+             point.keys().hasAll(['x', 'y']) &&
+             point.x is number && point.x >= 0 && point.x <= 1 &&
+             point.y is number && point.y >= 0 && point.y <= 1;
+    }
+
     // ========================================================================
     // Domain Validators (Called in BOTH create and update rules)
     // ========================================================================
@@ -175,10 +260,15 @@ service cloud.firestore {
     function isValidWall(data) {
       let allowed = [
         'title', 'description', 'status', 'themeId', 'ownerEmail',
+        'takeawayStatus', 'autoLockPrevious', 'createdAt', 'updatedAt',
+        'danmakuEnabled', 'danmakuAnonymous', 'activeActivityId'
+      ];
+      let required = [
+        'title', 'description', 'status', 'themeId', 'ownerEmail',
         'takeawayStatus', 'autoLockPrevious', 'createdAt', 'updatedAt'
       ];
       return hasOnlyAllowedFields(allowed) &&
-             hasRequiredFields(allowed) &&
+             hasRequiredFields(required) &&
              data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
              data.description is string && data.description.size() <= 2000 &&
              data.status in ['active', 'dismissed'] &&
@@ -187,7 +277,12 @@ service cloud.firestore {
              data.takeawayStatus in ['none', 'draft', 'published'] &&
              data.autoLockPrevious is bool &&
              data.createdAt is number && data.createdAt > 0 &&
-             data.updatedAt is number && data.updatedAt > 0;
+             data.updatedAt is number && data.updatedAt > 0 &&
+             (!('danmakuEnabled' in data) || data.danmakuEnabled is bool) &&
+             (!('danmakuAnonymous' in data) || data.danmakuAnonymous is bool) &&
+             (!('activeActivityId' in data) ||
+              data.activeActivityId == null ||
+              (data.activeActivityId is string && data.activeActivityId.size() <= 120));
     }
 
     function isValidSection(data, wallId) {
@@ -343,24 +438,32 @@ service cloud.firestore {
     function isValidTakeawayStats(stats) {
       let allowed = [
         'participantCount', 'postCount', 'commentCount', 'reactionCount',
+        'pollVoteCount', 'sectionBreakdown', 'topPosts',
+        'activityCount', 'danmakuCount'
+      ];
+      let required = [
+        'participantCount', 'postCount', 'commentCount', 'reactionCount',
         'pollVoteCount', 'sectionBreakdown', 'topPosts'
       ];
       return stats is map &&
              stats.keys().hasOnly(allowed) &&
-             stats.keys().hasAll(allowed) &&
+             stats.keys().hasAll(required) &&
              stats.participantCount is int && stats.participantCount >= 0 &&
              stats.postCount is int && stats.postCount >= 0 &&
              stats.commentCount is int && stats.commentCount >= 0 &&
              stats.reactionCount is int && stats.reactionCount >= 0 &&
              stats.pollVoteCount is int && stats.pollVoteCount >= 0 &&
              stats.sectionBreakdown is list && stats.sectionBreakdown.size() <= 100 &&
-             stats.topPosts is list && stats.topPosts.size() <= 50;
+             stats.topPosts is list && stats.topPosts.size() <= 50 &&
+             (!('activityCount' in stats) || (stats.activityCount is int && stats.activityCount >= 0)) &&
+             (!('danmakuCount' in stats) || (stats.danmakuCount is int && stats.danmakuCount >= 0));
     }
 
     function isValidTakeaway(data, wallId, expectedStatus) {
       let allowed = [
         'wallId', 'wallTitle', 'status', 'markdown', 'stats',
-        'generatedByModel', 'generatedAt', 'updatedAt', 'publishedAt'
+        'generatedByModel', 'generatedAt', 'updatedAt', 'publishedAt',
+        'instructorMarkdown', 'includeInstructorInsights'
       ];
       let required = [
         'wallId', 'wallTitle', 'status', 'markdown', 'stats',
@@ -376,7 +479,83 @@ service cloud.firestore {
              data.generatedByModel is string && data.generatedByModel.size() <= 100 &&
              data.generatedAt is number && data.generatedAt > 0 &&
              data.updatedAt is number && data.updatedAt > 0 &&
-             (!('publishedAt' in data) || (data.publishedAt is number && data.publishedAt > 0));
+             (!('publishedAt' in data) || (data.publishedAt is number && data.publishedAt > 0)) &&
+             (!('instructorMarkdown' in data) || (data.instructorMarkdown is string && data.instructorMarkdown.size() <= 30000)) &&
+             (!('includeInstructorInsights' in data) || data.includeInstructorInsights is bool);
+    }
+
+    function isValidActivity(data, wallId) {
+      let allowed = [
+        'wallId', 'type', 'title', 'status',
+        'prompt', 'screenshotUrl', 'options', 'allowMultiple',
+        'correctOptions', 'ratingMax', 'summary',
+        'archivedToSectionId', 'archivedPostId',
+        'createdAt', 'updatedAt', 'revealedAt', 'closedAt', 'archivedAt'
+      ];
+      let required = ['wallId', 'type', 'title', 'status', 'createdAt'];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(required) &&
+             data.wallId == wallId &&
+             data.type in ['poll', 'choice', 'short_answer', 'rating', 'hotspot', 'handwriting'] &&
+             data.title is string && data.title.size() <= 200 &&
+             data.status in ['active', 'revealed', 'closed'] &&
+             (!('prompt' in data) || (data.prompt is string && data.prompt.size() <= 1000)) &&
+             (!('screenshotUrl' in data) || data.screenshotUrl == null ||
+              (isValidUrlOrPath(data.screenshotUrl) && data.screenshotUrl.size() <= 2000)) &&
+             (!('options' in data) || (data.options is list && data.options.size() <= 10)) &&
+             (!('allowMultiple' in data) || data.allowMultiple is bool) &&
+             (!('correctOptions' in data) || (data.correctOptions is list && data.correctOptions.size() <= 10)) &&
+             (!('ratingMax' in data) || (data.ratingMax is int && data.ratingMax in [5, 10])) &&
+             (!('summary' in data) || data.summary == null || (data.summary is map && data.summary.size() <= 50)) &&
+             (!('archivedToSectionId' in data) || data.archivedToSectionId == null ||
+              (data.archivedToSectionId is string && data.archivedToSectionId.size() <= 120)) &&
+             (!('archivedPostId' in data) || data.archivedPostId == null ||
+              (data.archivedPostId is string && data.archivedPostId.size() <= 120)) &&
+             data.createdAt is number && data.createdAt > 0 &&
+             (!('updatedAt' in data) || (data.updatedAt is number && data.updatedAt > 0)) &&
+             (!('revealedAt' in data) || data.revealedAt == null || (data.revealedAt is number && data.revealedAt > 0)) &&
+             (!('closedAt' in data) || data.closedAt == null || (data.closedAt is number && data.closedAt > 0)) &&
+             (!('archivedAt' in data) || data.archivedAt == null || (data.archivedAt is number && data.archivedAt > 0));
+    }
+
+    function isValidActivityResponse(data) {
+      let allowed = [
+        'authorName', 'updatedAt', 'selectedOptions', 'text',
+        'rating', 'point', 'drawingUrl', 'isCorrect'
+      ];
+      let required = ['authorName', 'updatedAt'];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(required) &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 40 &&
+             data.updatedAt is number && data.updatedAt > 0 &&
+             (!('selectedOptions' in data) || isValidOptionIdList(data.selectedOptions)) &&
+             (!('text' in data) || (data.text is string && data.text.size() <= 1000)) &&
+             (!('rating' in data) || (data.rating is number && data.rating >= 1 && data.rating <= 10)) &&
+             (!('point' in data) || isValidPoint(data.point)) &&
+             (!('drawingUrl' in data) || (isValidUrlOrPath(data.drawingUrl) && data.drawingUrl.size() <= 2000)) &&
+             (!('isCorrect' in data) || data.isCorrect is bool);
+    }
+
+    function isValidDanmaku(data, wallId) {
+      let allowed = [
+        'wallId', 'authorUid', 'authorName', 'isAnonymous',
+        'text', 'color', 'createdAt', 'pinned', 'answered'
+      ];
+      let required = [
+        'wallId', 'authorUid', 'authorName', 'isAnonymous',
+        'text', 'color', 'createdAt'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(required) &&
+             data.wallId == wallId &&
+             data.authorUid is string && data.authorUid.size() > 0 && data.authorUid.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 40 &&
+             data.isAnonymous is bool &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 120 &&
+             data.color is string && data.color.size() <= 20 &&
+             data.createdAt is number && data.createdAt > 0 &&
+             (!('pinned' in data) || data.pinned is bool) &&
+             (!('answered' in data) || data.answered is bool);
     }
 
     // ========================================================================
@@ -551,6 +730,72 @@ service cloud.firestore {
         );
 
         allow delete: if isInstructor() && docId in ['draft', 'published'];
+      }
+
+      // ----------------------------------------------------------------------
+      // Live Interactive Activities (截圖即時出題 / 即時互動題)
+      // ----------------------------------------------------------------------
+      match /activities/{activityId} {
+        allow read: if true;
+
+        allow create: if isInstructor() &&
+                         existsAfter(/databases/$(database)/documents/walls/$(wallId)) &&
+                         isValidActivity(request.resource.data, wallId);
+
+        allow update: if isInstructor() &&
+                         isValidActivity(request.resource.data, wallId) &&
+                         areImmutableFieldsUnchanged(['wallId', 'createdAt']);
+
+        allow delete: if isInstructor();
+
+        // --------------------------------------------------------------------
+        // Activity Responses (1 doc per participant, keyed by uid)
+        // --------------------------------------------------------------------
+        match /responses/{uid} {
+          allow read: if isInstructor() || isOwner(uid);
+
+          allow create: if isValidActivityResponse(request.resource.data) && (
+                             (isInstructor() &&
+                              exists(/databases/$(database)/documents/walls/$(wallId)/activities/$(activityId))) ||
+                             (isOwner(uid) &&
+                              isWallActive(wallId) &&
+                              activityIsActive(wallId, activityId))
+                           );
+
+          allow update: if isValidActivityResponse(request.resource.data) && (
+                             isInstructor() ||
+                             (isOwner(uid) &&
+                              isWallActive(wallId) &&
+                              activityIsActive(wallId, activityId))
+                           );
+
+          allow delete: if isInstructor() || isOwner(uid);
+        }
+      }
+
+      // ----------------------------------------------------------------------
+      // Real-Time Danmaku (即時彈幕)
+      // ----------------------------------------------------------------------
+      match /danmaku/{msgId} {
+        allow read: if true;
+
+        allow create: if isAuthenticated() &&
+                         uidUnchanged() &&
+                         request.resource.data.authorUid == request.auth.uid &&
+                         isValidDanmaku(request.resource.data, wallId) && (
+                           (isInstructor() &&
+                            exists(/databases/$(database)/documents/walls/$(wallId))) ||
+                           (isWallActive(wallId) &&
+                            danmakuIsEnabled(wallId) &&
+                            (!('pinned' in request.resource.data) || request.resource.data.pinned == false) &&
+                            (!('answered' in request.resource.data) || request.resource.data.answered == false))
+                         );
+
+        allow update: if isInstructor() &&
+                         isValidDanmaku(request.resource.data, wallId) &&
+                         areImmutableFieldsUnchanged(['wallId', 'authorUid', 'createdAt']);
+
+        allow delete: if isInstructor() || isDocAuthor();
       }
     }
 

@@ -76,6 +76,35 @@ export function MarkdownRenderer({ markdown }: MarkdownRendererProps) {
       continue;
     }
 
+    if (/^---+$/.test(line.trim())) {
+      blocks.push(<hr key={blockKey++} className="my-6 border-slate-200" />);
+      i++;
+      continue;
+    }
+
+    const imgMatch = line.trim().match(/^!\[([^\]]*)\]\((https?:\/\/[^)]+)\)$/);
+    if (imgMatch) {
+      blocks.push(
+        <figure
+          key={blockKey++}
+          className="my-4 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-2"
+        >
+          <img
+            src={imgMatch[2]}
+            alt={imgMatch[1] || "課堂互動截圖"}
+            className="mx-auto max-h-80 w-auto rounded-xl object-contain"
+          />
+          {imgMatch[1] && (
+            <figcaption className="mt-1.5 text-center text-xs font-medium text-slate-500">
+              {imgMatch[1]}
+            </figcaption>
+          )}
+        </figure>
+      );
+      i++;
+      continue;
+    }
+
     if (line.startsWith("# ")) {
       blocks.push(
         <h1

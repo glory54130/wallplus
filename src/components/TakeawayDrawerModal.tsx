@@ -10,12 +10,20 @@ import {
   ExternalLink,
   GraduationCap,
   Loader2,
+  Lock,
   RefreshCw,
   Send,
   Sparkles,
   X,
 } from "lucide-react";
-import type { Post, Section, TakeawayDoc, TakeawayStats, Wall } from "@/types/wallplus";
+import type {
+  LiveActivity,
+  Post,
+  Section,
+  TakeawayDoc,
+  TakeawayStats,
+  Wall,
+} from "@/types/wallplus";
 import { getWallService } from "@/lib/data/wall-service";
 import { downloadTextFile } from "@/lib/utils";
 import { MarkdownRenderer } from "./MarkdownRenderer";
@@ -26,6 +34,7 @@ interface TakeawayDrawerModalProps {
   wall: Wall;
   sections: Section[];
   posts: Post[];
+  activities?: LiveActivity[];
   participantCount: number;
 }
 
@@ -35,15 +44,18 @@ export function TakeawayDrawerModal({
   wall,
   sections,
   posts,
+  activities = [],
   participantCount,
 }: TakeawayDrawerModalProps) {
   const svc = getWallService();
   const [draftDoc, setDraftDoc] = useState<TakeawayDoc | null>(null);
   const [hasDraft, setHasDraft] = useState(false);
   const [markdown, setMarkdown] = useState("");
+  const [instructorMarkdown, setInstructorMarkdown] = useState("");
+  const [includeInstructorInsights, setIncludeInstructorInsights] = useState(false);
   const [stats, setStats] = useState<TakeawayStats | null>(null);
   const [modelName, setModelName] = useState("");
-  const [tab, setTab] = useState<"preview" | "edit">("preview");
+  const [tab, setTab] = useState<"preview" | "edit" | "instructor">("preview");
   const [generating, setGenerating] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState("");
@@ -57,6 +69,12 @@ export function TakeawayDrawerModal({
       if (doc) {
         setHasDraft(true);
         setMarkdown((prev) => (prev === "" && !hasDraft ? doc.markdown : prev || doc.markdown));
+        setInstructorMarkdown((prev) =>
+          prev === "" && !hasDraft
+            ? doc.instructorMarkdown || ""
+            : prev || doc.instructorMarkdown || ""
+        );
+        setIncludeInstructorInsights(Boolean(doc.includeInstructorInsights));
         setStats(doc.stats);
         setModelName(doc.generatedByModel);
       }
@@ -74,9 +92,17 @@ export function TakeawayDrawerModal({
       }
 
       const postIds = posts.map((p) => p.id);
-      const [commentsByPost, pollVotesByPost] = await Promise.all([
+      const activityIds = activities.map((a) => a.id);
+      const [
+        commentsByPost,
+        pollVotesByPost,
+        activityResponsesById,
+        danmakuMessages,
+      ] = await Promise.all([
         svc.getAllCommentsForWall(wall.id, postIds),
         svc.getAllPollVotesForWall(wall.id, postIds),
+        svc.getAllActivityResponsesForWall(wall.id, activityIds),
+        svc.getAllDanmakuForWall(wall.id),
       ]);
 
       const res = await fetch("/api/takeaway", {
@@ -89,12 +115,16 @@ export function TakeawayDrawerModal({
           posts,
           commentsByPost,
           pollVotesByPost,
+          activities,
+          activityResponsesById,
+          danmakuMessages,
           participantCount,
         }),
       });
 
       const data = (await res.json()) as {
         markdown?: string;
+        instructorMarkdown?: string;
         stats?: TakeawayStats;
         generatedByModel?: string;
         error?: string;
@@ -110,6 +140,8 @@ export function TakeawayDrawerModal({
         wallTitle: wall.title,
         status: "draft",
         markdown: data.markdown,
+        instructorMarkdown: data.instructorMarkdown || "",
+        includeInstructorInsights: false,
         stats: data.stats,
         generatedByModel: data.generatedByModel || "gemini-4-hydrogen",
         generatedAt: now,
@@ -119,6 +151,8 @@ export function TakeawayDrawerModal({
       await svc.saveTakeawayDraft(wall.id, nextDraft);
       setHasDraft(true);
       setMarkdown(data.markdown);
+      setInstructorMarkdown(data.instructorMarkdown || "");
+      setIncludeInstructorInsights(false);
       setStats(data.stats);
       setModelName(nextDraft.generatedByModel);
       setTab("preview");
@@ -136,6 +170,8 @@ export function TakeawayDrawerModal({
       wallTitle: wall.title,
       status: "draft",
       markdown,
+      instructorMarkdown: instructorMarkdown || undefined,
+      includeInstructorInsights,
       stats,
       generatedByModel: modelName || "gemini-4-hydrogen",
       generatedAt: draftDoc?.generatedAt || Date.now(),
@@ -148,15 +184,36 @@ export function TakeawayDrawerModal({
     setPublishing(true);
     setError("");
     try {
+      const now = Date.now();
+      // Keep private instructorMarkdown strictly on draft unless instructor explicitly opts in!
+      const publishedMarkdown =
+        includeInstructorInsights && instructorMarkdown.trim()
+          ? `${markdown.trim()}\n\n---\n\n${instructorMarkdown.trim()}`
+          : markdown.trim();
+
+      await svc.saveTakeawayDraft(wall.id, {
+        wallId: wall.id,
+        wallTitle: wall.title,
+        status: "draft",
+        markdown,
+        instructorMarkdown: instructorMarkdown || undefined,
+        includeInstructorInsights,
+        stats,
+        generatedByModel: modelName || "gemini-4-hydrogen",
+        generatedAt: draftDoc?.generatedAt || now,
+        updatedAt: now,
+      });
+
       await svc.publishTakeaway(wall.id, {
         wallId: wall.id,
         wallTitle: wall.title,
         status: "published",
-        markdown,
+        markdown: publishedMarkdown,
+        includeInstructorInsights,
         stats,
         generatedByModel: modelName || "gemini-4-hydrogen",
-        generatedAt: draftDoc?.generatedAt || Date.now(),
-        updatedAt: Date.now(),
+        generatedAt: draftDoc?.generatedAt || now,
+        updatedAt: now,
       });
       setJustPublished(true);
     } catch (err) {
@@ -176,9 +233,9 @@ export function TakeawayDrawerModal({
               <GraduationCap className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-lg font-extrabold">「下課」指令與課後 Takeaway</h2>
+              <h2 className="text-lg font-extrabold">「下課」全融合 AI Takeaway</h2>
               <p className="text-xs text-slate-300">
-                先由講師預覽微調內容，確認無誤再一鍵發佈給全體學員帶回家
+                自動融合全班共創作品、即時截圖互動統計與彈幕提問；講師可預覽微調並自選是否公開教學建議
               </p>
             </div>
           </div>
@@ -202,11 +259,12 @@ export function TakeawayDrawerModal({
                 準備結束《{wall.title}》了嗎？
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                按下開始後，系統將鎖定本牆面為課後唯讀狀態，並讀取今日所有區段標題、貼文文字、留言討論與投票結果，生成課後
-                Takeaway 草稿供您預覽與編輯。
+                按下開始後，系統將鎖定本牆面為課後唯讀狀態，並自動彙整今日所有的
+                <strong>分區共創貼文、即時截圖互動統計與課堂彈幕</strong>，分別生成「學員版課後
+                Takeaway」與「講師專屬教學洞察」供您預覽與微調。
               </p>
 
-              <div className="mt-6 grid grid-cols-3 gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-center">
+              <div className="mt-6 grid grid-cols-2 gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-center sm:grid-cols-4">
                 <div>
                   <p className="text-xs text-slate-500">公開區段</p>
                   <p className="mt-1 text-xl font-extrabold text-slate-900">
@@ -214,9 +272,15 @@ export function TakeawayDrawerModal({
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500">累計貼文</p>
+                  <p className="text-xs text-slate-500">共創貼文</p>
                   <p className="mt-1 text-xl font-extrabold text-indigo-600">
                     {posts.length}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">即時互動題</p>
+                  <p className="mt-1 text-xl font-extrabold text-amber-600">
+                    {activities.length}
                   </p>
                 </div>
                 <div>
@@ -239,17 +303,17 @@ export function TakeawayDrawerModal({
                 className="mt-6 inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 via-orange-500 to-amber-500 px-6 py-3.5 text-sm font-extrabold text-white shadow-lg transition hover:brightness-110"
               >
                 <GraduationCap className="h-5 w-5" />
-                執行「下課」並生成 AI Takeaway 草稿
+                執行「下課」並生成全融合 AI Takeaway
               </button>
             </div>
           ) : generating ? (
             <div className="flex flex-col items-center justify-center py-20 text-center">
               <Loader2 className="h-10 w-10 animate-spin text-indigo-600" />
               <p className="mt-4 text-base font-bold text-slate-800">
-                正在彙整全場貼文、留言與投票統計，生成課後 Takeaway 草稿...
+                正在彙整全班貼文、即時截圖互動統計與彈幕提問...
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                草稿僅講師本人可見，學員尚未看到
+                草稿與講師專屬洞察僅講師本人可見，學員尚未看到
               </p>
             </div>
           ) : (
@@ -280,43 +344,49 @@ export function TakeawayDrawerModal({
 
               {/* Stats strip */}
               {stats && (
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-center">
                     <p className="text-[11px] text-slate-500">參與學員</p>
                     <p className="text-lg font-extrabold text-slate-900">
                       {stats.participantCount}
                     </p>
                   </div>
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
-                    <p className="text-[11px] text-slate-500">總貼文數</p>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-center">
+                    <p className="text-[11px] text-slate-500">共創貼文</p>
                     <p className="text-lg font-extrabold text-indigo-600">
                       {stats.postCount}
                     </p>
                   </div>
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
-                    <p className="text-[11px] text-slate-500">留言討論</p>
-                    <p className="text-lg font-extrabold text-sky-600">
-                      {stats.commentCount}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-center">
+                    <p className="text-[11px] text-slate-500">互動題數</p>
+                    <p className="text-lg font-extrabold text-amber-600">
+                      {stats.activityCount || 0}
                     </p>
                   </div>
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
-                    <p className="text-[11px] text-slate-500">按讚共鳴</p>
-                    <p className="text-lg font-extrabold text-rose-500">
-                      {stats.reactionCount}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
-                    <p className="text-[11px] text-slate-500">投票參與</p>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-center">
+                    <p className="text-[11px] text-slate-500">作答人次</p>
                     <p className="text-lg font-extrabold text-emerald-600">
                       {stats.pollVoteCount}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-center">
+                    <p className="text-[11px] text-slate-500">彈幕提問</p>
+                    <p className="text-lg font-extrabold text-sky-600">
+                      {stats.danmakuCount || 0}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-center">
+                    <p className="text-[11px] text-slate-500">留言讚數</p>
+                    <p className="text-lg font-extrabold text-rose-500">
+                      {stats.commentCount + stats.reactionCount}
                     </p>
                   </div>
                 </div>
               )}
 
-              {/* Toolbar: Preview / Edit + Regenerate */}
+              {/* Toolbar: Student Preview / Edit / Instructor Private Insights */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center rounded-xl border border-slate-200 bg-slate-100 p-1">
+                <div className="flex flex-wrap items-center rounded-xl border border-slate-200 bg-slate-100 p-1">
                   <button
                     type="button"
                     onClick={() => setTab("preview")}
@@ -327,7 +397,7 @@ export function TakeawayDrawerModal({
                     }`}
                   >
                     <Eye className="h-3.5 w-3.5" />
-                    預覽排版
+                    學員版預覽
                   </button>
                   <button
                     type="button"
@@ -339,7 +409,19 @@ export function TakeawayDrawerModal({
                     }`}
                   >
                     <Edit3 className="h-3.5 w-3.5" />
-                    講師微調內容（Markdown）
+                    編輯學員版
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab("instructor")}
+                    className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                      tab === "instructor"
+                        ? "bg-white text-amber-700 shadow-sm"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <Lock className="h-3.5 w-3.5" />
+                    講師教學洞察
                   </button>
                 </div>
 
@@ -364,18 +446,48 @@ export function TakeawayDrawerModal({
                 </p>
               )}
 
-              {/* Preview or Editor */}
-              {tab === "preview" ? (
+              {/* Content Panel */}
+              {tab === "preview" && (
                 <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-inner">
                   <MarkdownRenderer markdown={markdown} />
                 </div>
-              ) : (
+              )}
+
+              {tab === "edit" && (
                 <textarea
                   rows={16}
                   value={markdown}
                   onChange={(e) => setMarkdown(e.target.value)}
                   className="w-full rounded-2xl border border-slate-300 bg-slate-50 p-4 font-mono text-xs leading-relaxed text-slate-800 outline-none focus:border-indigo-500 focus:bg-white"
                 />
+              )}
+
+              {tab === "instructor" && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                    <span>
+                      🔒 <strong>講師專屬分析</strong>：預設僅存在草稿給您內部參考，不會顯示在學員版頁面。
+                    </span>
+                    <label className="flex cursor-pointer items-center gap-1.5 font-bold">
+                      <input
+                        type="checkbox"
+                        checked={includeInstructorInsights}
+                        onChange={(e) => setIncludeInstructorInsights(e.target.checked)}
+                        className="h-4 w-4 accent-amber-600"
+                      />
+                      發佈時一併公開給學員
+                    </label>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-inner">
+                    {instructorMarkdown ? (
+                      <MarkdownRenderer markdown={instructorMarkdown} />
+                    ) : (
+                      <p className="py-6 text-center text-xs text-slate-400">
+                        本次草稿尚未產生講師專屬洞察，可點右上角「重新生成草稿」。
+                      </p>
+                    )}
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -384,16 +496,35 @@ export function TakeawayDrawerModal({
         {/* Footer */}
         {hasDraft && !generating && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
-            <button
-              type="button"
-              onClick={() =>
-                downloadTextFile(`${wall.title}-Takeaway.md`, markdown)
-              }
-              className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-            >
-              <Download className="h-3.5 w-3.5" />
-              先下載 Markdown
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() =>
+                  downloadTextFile(
+                    `${wall.title}-Takeaway.md`,
+                    includeInstructorInsights && instructorMarkdown
+                      ? `${markdown}\n\n---\n\n${instructorMarkdown}`
+                      : markdown
+                  )
+                }
+                className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                <Download className="h-3.5 w-3.5" />
+                下載 Markdown
+              </button>
+
+              {instructorMarkdown && (
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={includeInstructorInsights}
+                    onChange={(e) => setIncludeInstructorInsights(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-indigo-600"
+                  />
+                  公開講師教學建議
+                </label>
+              )}
+            </div>
 
             <div className="flex items-center gap-2">
               <button
@@ -413,8 +544,8 @@ export function TakeawayDrawerModal({
                 {publishing
                   ? "發佈中..."
                   : wall.takeawayStatus === "published"
-                  ? "更新已發佈的 Takeaway"
-                  : "確認發佈 Takeaway 給學員"}
+                    ? "更新已發佈的 Takeaway"
+                    : "確認發佈 Takeaway 給學員"}
               </button>
             </div>
           </div>

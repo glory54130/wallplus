@@ -41,6 +41,23 @@
   padding-bottom: max(0.875rem, env(safe-area-inset-bottom));
 }
 
+/* Smooth right-to-left flying classroom danmaku animation */
+@keyframes wallplus-danmaku-fly {
+  0% {
+    transform: translate3d(100vw, 0, 0);
+  }
+  100% {
+    transform: translate3d(-120%, 0, 0);
+  }
+}
+
+.danmaku-bullet {
+  animation-name: wallplus-danmaku-fly;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  will-change: transform;
+}
+
 /* Print / PDF export rules for Takeaway page */
 @media print {
   .no-print {

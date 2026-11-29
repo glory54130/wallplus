@@ -497,7 +497,7 @@ export function PostComposerModal({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-3">
               <div className="flex items-center gap-2 text-xs text-slate-600">
                 <Paperclip className="h-4 w-4 text-indigo-500" />
-                <span>附加檔案、拍照、錄影、錄音、塗鴉、投票、相簿、YouTube 或地點</span>
+                <span>附加檔案、拍照、錄影、錄音、塗鴉、相簿、YouTube、Google Drive 或地點</span>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -513,7 +513,7 @@ export function PostComposerModal({
                   onClick={() => setToolView("picker")}
                   className="rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-500"
                 >
-                  開啟 16 項附件選單
+                  開啟 15 項附件選單
                 </button>
               </div>
             </div>
@@ -694,7 +694,7 @@ export function PostComposerModal({
                 onClick={() => setToolView("picker")}
                 className="text-xs font-medium text-slate-500 hover:text-slate-800"
               >
-                ← 返回 16 項附件選單
+                ← 返回 15 項附件選單
               </button>
             </div>
           )}

@@ -15,6 +15,10 @@ import {
 interface DrawingCanvasProps {
   busy?: boolean;
   errorMsg?: string;
+  /** Optional background screenshot URL (for live handwriting / image annotation!) */
+  backgroundImageUrl?: string;
+  /** Custom primary save button label */
+  saveLabel?: string;
   onSaved: (blob: Blob, fileName: string) => void;
   onCancel: () => void;
 }
@@ -103,12 +107,15 @@ function drawStrokePath(
 export function DrawingCanvas({
   busy = false,
   errorMsg = "",
+  backgroundImageUrl,
+  saveLabel = "儲存",
   onSaved,
   onCancel,
 }: DrawingCanvasProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const layerCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const bgImgRef = useRef<HTMLImageElement | null>(null);
   const customColorInputRef = useRef<HTMLInputElement | null>(null);
 
   const opsRef = useRef<CanvasOp[]>([]);
@@ -128,8 +135,11 @@ export function DrawingCanvas({
     height: number;
   } | null>(null);
   const [canvasBg, setCanvasBg] = useState<"white" | "black">("white");
-  const [selectedColor, setSelectedColor] = useState<string>(COLOR_SWATCHES[0].hex);
-  const [isAdaptiveInk, setIsAdaptiveInk] = useState<boolean>(true);
+  const [bgLoadedSeq, setBgLoadedSeq] = useState(0);
+  const [selectedColor, setSelectedColor] = useState<string>(
+    backgroundImageUrl ? COLOR_SWATCHES[1].hex : COLOR_SWATCHES[0].hex
+  );
+  const [isAdaptiveInk, setIsAdaptiveInk] = useState<boolean>(!backgroundImageUrl);
   const [brushSize, setBrushSize] = useState<number>(7);
   const [isEraser, setIsEraser] = useState<boolean>(false);
   const [canUndo, setCanUndo] = useState<boolean>(false);
@@ -241,8 +251,38 @@ export function DrawingCanvas({
     mainCtx.setTransform(1, 0, 0, 1, 0, 0);
     mainCtx.fillStyle = bg === "black" ? "#000000" : "#ffffff";
     mainCtx.fillRect(0, 0, targetW, targetH);
+
+    // Optional teacher screenshot base layer (object-contain centered, never erased by eraser!)
+    const bgImg = bgImgRef.current;
+    if (bgImg && bgImg.complete && bgImg.naturalWidth > 0 && bgImg.naturalHeight > 0) {
+      const scale = Math.min(targetW / bgImg.naturalWidth, targetH / bgImg.naturalHeight);
+      const dw = bgImg.naturalWidth * scale;
+      const dh = bgImg.naturalHeight * scale;
+      const dx = (targetW - dw) / 2;
+      const dy = (targetH - dh) / 2;
+      mainCtx.drawImage(bgImg, dx, dy, dw, dh);
+    }
+
     mainCtx.drawImage(layerCanvas, 0, 0);
   }, []);
+
+  // Load optional background screenshot image (with CORS enabled for clean PNG export)
+  useEffect(() => {
+    if (!backgroundImageUrl) {
+      bgImgRef.current = null;
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      bgImgRef.current = img;
+      setBgLoadedSeq((n) => n + 1);
+    };
+    img.onerror = () => {
+      bgImgRef.current = null;
+    };
+    img.src = backgroundImageUrl;
+  }, [backgroundImageUrl]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -268,7 +308,7 @@ export function DrawingCanvas({
 
   useEffect(() => {
     if (mounted) renderAll(canvasBg);
-  }, [mounted, canvasBg, renderAll]);
+  }, [mounted, canvasBg, bgLoadedSeq, renderAll]);
 
   const handleUndo = useCallback(() => {
     if (opsRef.current.length === 0) return;
@@ -510,7 +550,7 @@ export function DrawingCanvas({
           className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-[#ff3b7f] px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#e62d6f] disabled:opacity-60 sm:px-4 sm:text-sm"
         >
           {(busy || exporting) && <Loader2 className="h-3.5 w-3.5 animate-spin sm:h-4 sm:w-4" />}
-          {busy || exporting ? "儲存中" : "儲存"}
+          {busy || exporting ? "儲存中" : saveLabel}
         </button>
       </div>
 

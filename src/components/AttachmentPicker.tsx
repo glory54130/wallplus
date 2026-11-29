@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import {
-  BarChart3,
   Brush,
   Camera,
   Film,
@@ -49,7 +48,6 @@ const BLUE_ITEMS: PickerItem[] = [
 ];
 
 const GREEN_ITEMS: PickerItem[] = [
-  { type: "poll", label: "投票", icon: BarChart3 },
   { type: "gdrive", label: "Google Drive", icon: HardDrive },
   { type: "album", label: "相簿", icon: Images },
 ];

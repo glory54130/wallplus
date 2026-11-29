@@ -20,10 +20,17 @@ import { SectionColumn } from "@/components/SectionColumn";
 import { PostComposerModal } from "@/components/PostComposerModal";
 import { QrShareModal } from "@/components/QrShareModal";
 import { TakeawayDrawerModal } from "@/components/TakeawayDrawerModal";
+import { InstructorLiveStudioModal } from "@/components/live/InstructorLiveStudioModal";
+import { StudentActivityPopup } from "@/components/live/StudentActivityPopup";
+import { DanmakuOverlay } from "@/components/live/DanmakuOverlay";
+import { DanmakuBar } from "@/components/live/DanmakuBar";
+import { DanmakuDrawerModal } from "@/components/live/DanmakuDrawerModal";
 import { useAuth } from "@/lib/auth-context";
 import { getWallService } from "@/lib/data/wall-service";
 import { getWallTheme, isLightTheme } from "@/lib/utils";
 import type {
+  DanmakuMessage,
+  LiveActivity,
   Participant,
   Post,
   Section,
@@ -54,6 +61,14 @@ export default function WallBoardPage() {
   const [showQr, setShowQr] = useState(false);
   const [showTakeawayModal, setShowTakeawayModal] = useState(false);
 
+  // Native Live Activities & Real-Time Danmaku state
+  const [activities, setActivities] = useState<LiveActivity[]>([]);
+  const [danmaku, setDanmaku] = useState<DanmakuMessage[]>([]);
+  const [showLiveStudio, setShowLiveStudio] = useState(false);
+  const [showDanmakuDrawer, setShowDanmakuDrawer] = useState(false);
+  const [showDanmakuOverlay, setShowDanmakuOverlay] = useState(true);
+  const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
+
   // Add Section modal
   const [showAddSection, setShowAddSection] = useState(false);
   const [newSecTitle, setNewSecTitle] = useState("");
@@ -83,13 +98,89 @@ export default function WallBoardPage() {
     const u2 = svc.subscribePosts(wallId, setPosts);
     const u3 = svc.subscribeParticipants(wallId, setParticipants);
     const u4 = svc.subscribeTakeaway(wallId, "published", setPublishedTakeaway);
+    const u5 = svc.subscribeActivities(wallId, setActivities);
     return () => {
       u1();
       u2();
       u3();
       u4();
+      u5();
     };
   }, [svc, wallId]);
+
+  // Subscribe to danmaku stream (instructor always subscribed; students subscribed when overlay/drawer enabled to save Spark reads)
+  useEffect(() => {
+    if (!isInstructor && !showDanmakuDrawer && !showDanmakuOverlay) return;
+    return svc.subscribeDanmaku(wallId, setDanmaku, 60);
+  }, [svc, wallId, isInstructor, showDanmakuDrawer, showDanmakuOverlay]);
+
+  // Default students to non-flying danmaku overlay on first load for low Firestore reads (can enable in drawer anytime)
+  useEffect(() => {
+    if (!authLoading && !isInstructor) {
+      setShowDanmakuOverlay(false);
+    }
+  }, [authLoading, isInstructor]);
+
+  // Stop screen capture stream on unmount
+  useEffect(() => {
+    return () => {
+      screenStream?.getTracks().forEach((t) => t.stop());
+    };
+  }, [screenStream]);
+
+  const handleConnectScreen = async (): Promise<MediaStream | null> => {
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getDisplayMedia !== "function"
+    ) {
+      throw new Error("目前裝置瀏覽器不支援螢幕擷取，可改用 Ctrl+V 貼上截圖或上傳圖片");
+    }
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: false,
+    });
+    stream.getVideoTracks().forEach((t) => {
+      t.addEventListener("ended", () => setScreenStream(null));
+    });
+    setScreenStream(stream);
+    return stream;
+  };
+
+  const handleDisconnectScreen = () => {
+    screenStream?.getTracks().forEach((t) => t.stop());
+    setScreenStream(null);
+  };
+
+  const handleSendDanmaku = async (
+    text: string,
+    isAnonymous: boolean,
+    color: string
+  ) => {
+    if (!user) {
+      setShowJoinModal(true);
+      return;
+    }
+    await svc.sendDanmaku(wallId, {
+      authorUid: user.uid,
+      authorName: user.displayName,
+      isAnonymous,
+      text,
+      color,
+    });
+  };
+
+  const activeLiveActivity = useMemo(() => {
+    if (wall?.activeActivityId) {
+      const found = activities.find((a) => a.id === wall.activeActivityId);
+      if (found && (found.status === "active" || found.status === "revealed")) {
+        return found;
+      }
+    }
+    return (
+      activities.find((a) => a.status === "active" || a.status === "revealed") || null
+    );
+  }, [wall?.activeActivityId, activities]);
 
   useEffect(() => {
     return svc.subscribeSections(wallId, isInstructor, setSections);
@@ -427,8 +518,18 @@ export default function WallBoardPage() {
           onOpenTakeaway={() => setShowTakeawayModal(true)}
           onReopenClass={() => svc.setWallStatus(wallId, "active")}
           onPreviewStudent={() => setPreviewAsStudent(true)}
+          onOpenLiveStudio={() => setShowLiveStudio(true)}
+          hasActiveActivity={Boolean(activeLiveActivity)}
+          onOpenDanmakuDrawer={() => setShowDanmakuDrawer(true)}
+          danmakuCount={danmaku.length}
         />
       )}
+
+      {/* Flying Danmaku & Pinned Question Spotlight Overlay */}
+      <DanmakuOverlay
+        messages={danmaku}
+        enabled={showDanmakuOverlay && wall.danmakuEnabled !== false}
+      />
 
       {/* Floating return pill ONLY when the logged-in instructor is previewing Student view */}
       {realIsInstructor && previewAsStudent && (
@@ -653,9 +754,73 @@ export default function WallBoardPage() {
           wall={wall}
           sections={sections}
           posts={posts}
+          activities={activities}
           participantCount={participants.length}
         />
       )}
+
+      {/* Instructor Live Screenshot & 6-Type Activity Studio */}
+      {isInstructor && user && (
+        <InstructorLiveStudioModal
+          open={showLiveStudio}
+          onClose={() => setShowLiveStudio(false)}
+          wallId={wall.id}
+          instructorUid={user.uid}
+          instructorName={user.displayName}
+          participantCount={participants.length}
+          sections={sections}
+          activities={activities}
+          screenStream={screenStream}
+          onConnectScreen={handleConnectScreen}
+          onDisconnectScreen={handleDisconnectScreen}
+        />
+      )}
+
+      {/* Student Auto-Pop Live Question Modal */}
+      {!isInstructor && activeLiveActivity && (
+        <StudentActivityPopup
+          wallId={wall.id}
+          activity={activeLiveActivity}
+          studentUid={user?.uid || ""}
+          studentName={user?.displayName || "學員"}
+          onNeedJoin={() => setShowJoinModal(true)}
+        />
+      )}
+
+      {/* Danmaku & Word Cloud Drawer */}
+      <DanmakuDrawerModal
+        open={showDanmakuDrawer}
+        onClose={() => setShowDanmakuDrawer(false)}
+        messages={danmaku}
+        isInstructor={isInstructor}
+        danmakuEnabled={wall.danmakuEnabled !== false}
+        danmakuAnonymous={wall.danmakuAnonymous !== false}
+        showOverlay={showDanmakuOverlay}
+        onToggleOverlay={setShowDanmakuOverlay}
+        onToggleEnabled={(enabled) =>
+          svc.updateWall(wall.id, { danmakuEnabled: enabled })
+        }
+        onToggleAnonymous={(allow) =>
+          svc.updateWall(wall.id, { danmakuAnonymous: allow })
+        }
+        onTogglePin={(msg) =>
+          svc.updateDanmaku(wall.id, msg.id, { pinned: !msg.pinned })
+        }
+        onToggleAnswered={(msg) =>
+          svc.updateDanmaku(wall.id, msg.id, { answered: !msg.answered })
+        }
+        onDelete={(msgId) => svc.deleteDanmaku(wall.id, msgId)}
+      />
+
+      {/* Persistent Classroom Danmaku Composer Bar */}
+      <DanmakuBar
+        enabled={wall.danmakuEnabled !== false}
+        allowAnonymous={wall.danmakuAnonymous !== false}
+        disabled={wall.status === "dismissed"}
+        messageCount={danmaku.length}
+        onSend={handleSendDanmaku}
+        onOpenDrawer={() => setShowDanmakuDrawer(true)}
+      />
 
       {/* Add Section Modal (Instructor) */}
       {showAddSection && (

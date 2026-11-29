@@ -1,6 +1,12 @@
 import type {
   CardColorId,
   Comment,
+  DanmakuMessage,
+  LiveActivity,
+  LiveActivityResponse,
+  LiveActivityStatus,
+  LiveActivitySummary,
+  LiveActivityType,
   Participant,
   PollData,
   PollVote,
@@ -63,7 +69,20 @@ export interface WallAdapter {
   }): Promise<Wall>;
   updateWall(
     wallId: string,
-    patch: Partial<Pick<Wall, "title" | "description" | "themeId" | "status" | "takeawayStatus" | "autoLockPrevious">>
+    patch: Partial<
+      Pick<
+        Wall,
+        | "title"
+        | "description"
+        | "themeId"
+        | "status"
+        | "takeawayStatus"
+        | "autoLockPrevious"
+        | "danmakuEnabled"
+        | "danmakuAnonymous"
+        | "activeActivityId"
+      >
+    >
   ): Promise<void>;
   deleteWall(wallId: string): Promise<void>;
   upgradeWallToShortCode(oldWallId: string): Promise<string>;
@@ -130,6 +149,76 @@ export interface WallAdapter {
     file: Blob,
     fileName: string
   ): Promise<{ url: string; fileName: string; mimeType: string; fileSize: number }>;
+
+  // Live Interactive Activities (截圖即時出題：投票／選擇／問答文字雲／評分／圖上點選／電寫)
+  subscribeActivities(wallId: string, cb: (activities: LiveActivity[]) => void): Unsubscribe;
+  createActivity(
+    wallId: string,
+    input: {
+      type: LiveActivityType;
+      title: string;
+      prompt?: string;
+      screenshotUrl?: string;
+      options?: string[];
+      allowMultiple?: boolean;
+      correctOptions?: string[];
+      ratingMax?: 5 | 10;
+    }
+  ): Promise<LiveActivity>;
+  updateActivity(
+    wallId: string,
+    activityId: string,
+    patch: Partial<{
+      status: LiveActivityStatus;
+      summary: LiveActivitySummary;
+      archivedToSectionId: string;
+      closedAt: number;
+    }>
+  ): Promise<void>;
+  deleteActivity(wallId: string, activityId: string): Promise<void>;
+  subscribeActivityResponses(
+    wallId: string,
+    activityId: string,
+    cb: (responses: LiveActivityResponse[]) => void
+  ): Unsubscribe;
+  getMyActivityResponse(
+    wallId: string,
+    activityId: string,
+    uid: string
+  ): Promise<LiveActivityResponse | null>;
+  getAllActivityResponsesForWall(
+    wallId: string,
+    activityIds: string[]
+  ): Promise<Record<string, LiveActivityResponse[]>>;
+  submitActivityResponse(
+    wallId: string,
+    activityId: string,
+    response: LiveActivityResponse
+  ): Promise<void>;
+
+  // Real-Time Danmaku (彈幕 & 課堂發問)
+  subscribeDanmaku(
+    wallId: string,
+    cb: (messages: DanmakuMessage[]) => void,
+    limitCount?: number
+  ): Unsubscribe;
+  getAllDanmakuForWall(wallId: string): Promise<DanmakuMessage[]>;
+  sendDanmaku(
+    wallId: string,
+    input: {
+      authorUid: string;
+      authorName: string;
+      isAnonymous: boolean;
+      text: string;
+      color: string;
+    }
+  ): Promise<DanmakuMessage>;
+  updateDanmaku(
+    wallId: string,
+    msgId: string,
+    patch: Partial<Pick<DanmakuMessage, "pinned" | "answered">>
+  ): Promise<void>;
+  deleteDanmaku(wallId: string, msgId: string): Promise<void>;
 
   // Takeaway (draft for instructor only, published for all)
   subscribeTakeaway(

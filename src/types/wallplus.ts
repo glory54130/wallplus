@@ -37,6 +37,73 @@ export interface WallTheme {
   isLight: boolean;
 }
 
+export type LiveActivityType =
+  | "poll"
+  | "choice"
+  | "short_answer"
+  | "rating"
+  | "hotspot"
+  | "handwriting";
+
+export type LiveActivityStatus = "active" | "revealed" | "closed";
+
+export interface LiveActivitySummary {
+  responseCount: number;
+  optionCounts?: Record<string, number>;
+  averageRating?: number;
+  ratingDistribution?: Record<string, number>;
+  correctRate?: number;
+  hotspots?: Array<{ x: number; y: number; authorName: string }>;
+  topWords?: Array<{ text: string; count: number }>;
+  sampleTexts?: Array<{ authorName: string; text: string }>;
+  sampleDrawings?: Array<{ authorName: string; imageUrl: string }>;
+  updatedAt: number;
+}
+
+export interface LiveActivity {
+  id: string;
+  wallId: string;
+  type: LiveActivityType;
+  title: string;
+  prompt?: string;
+  screenshotUrl?: string;
+  options?: string[];
+  allowMultiple?: boolean;
+  correctOptions?: string[];
+  ratingMax?: 5 | 10;
+  status: LiveActivityStatus;
+  summary?: LiveActivitySummary;
+  archivedToSectionId?: string;
+  createdAt: number;
+  updatedAt: number;
+  closedAt?: number;
+}
+
+export interface LiveActivityResponse {
+  uid: string;
+  authorName: string;
+  selectedOptions?: string[];
+  text?: string;
+  rating?: number;
+  point?: { x: number; y: number };
+  drawingUrl?: string;
+  isCorrect?: boolean;
+  updatedAt: number;
+}
+
+export interface DanmakuMessage {
+  id: string;
+  wallId: string;
+  authorUid: string;
+  authorName: string;
+  isAnonymous: boolean;
+  text: string;
+  color: string;
+  pinned?: boolean;
+  answered?: boolean;
+  createdAt: number;
+}
+
 export interface Wall {
   id: string;
   title: string;
@@ -46,6 +113,9 @@ export interface Wall {
   ownerEmail: string;
   takeawayStatus: TakeawayStatus;
   autoLockPrevious: boolean;
+  danmakuEnabled?: boolean;
+  danmakuAnonymous?: boolean;
+  activeActivityId?: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -148,6 +218,8 @@ export interface TakeawayStats {
   commentCount: number;
   reactionCount: number;
   pollVoteCount: number;
+  activityCount?: number;
+  danmakuCount?: number;
   sectionBreakdown: Array<{
     sectionTitle: string;
     postCount: number;
@@ -165,6 +237,8 @@ export interface TakeawayDoc {
   wallTitle: string;
   status: "draft" | "published";
   markdown: string;
+  instructorMarkdown?: string;
+  includeInstructorInsights?: boolean;
   stats: TakeawayStats;
   generatedByModel: string;
   generatedAt: number;

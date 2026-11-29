@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   increment,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -17,6 +18,9 @@ import { getFirebaseDb } from "@/lib/firebase";
 import { generateId, generateWallCode } from "@/lib/utils";
 import type {
   Comment,
+  DanmakuMessage,
+  LiveActivity,
+  LiveActivityResponse,
   Participant,
   PollVote,
   Post,
@@ -704,6 +708,203 @@ export const firebaseAdapter: WallAdapter = {
       mimeType: contentType,
       fileSize: file.size,
     };
+  },
+
+  subscribeActivities(wallId, cb) {
+    const db = requireDb();
+    const q = query(
+      collection(db, "walls", wallId, "activities"),
+      orderBy("createdAt", "desc")
+    );
+    return onSnapshot(q, (snap) => {
+      cb(
+        snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<LiveActivity, "id">),
+        }))
+      );
+    });
+  },
+
+  async createActivity(wallId, input) {
+    const db = requireDb();
+    const now = Date.now();
+    const actId = generateId("act");
+    const activity: LiveActivity = {
+      id: actId,
+      wallId,
+      type: input.type,
+      title: input.title.trim(),
+      prompt: input.prompt?.trim() || undefined,
+      screenshotUrl: input.screenshotUrl || undefined,
+      options: input.options,
+      allowMultiple: input.allowMultiple,
+      correctOptions: input.correctOptions,
+      ratingMax: input.ratingMax,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    };
+    const { id: _id, ...payload } = activity;
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, "walls", wallId, "activities", actId),
+      stripUndefined(payload as unknown as Record<string, unknown>)
+    );
+    batch.update(doc(db, "walls", wallId), {
+      activeActivityId: actId,
+      updatedAt: now,
+    });
+    await batch.commit();
+    return activity;
+  },
+
+  async updateActivity(wallId, activityId, patch) {
+    const db = requireDb();
+    const now = Date.now();
+    const batch = writeBatch(db);
+    batch.update(
+      doc(db, "walls", wallId, "activities", activityId),
+      stripUndefined({ ...patch, updatedAt: now } as Record<string, unknown>)
+    );
+    if (patch.status === "closed") {
+      batch.update(doc(db, "walls", wallId), {
+        activeActivityId: null,
+        updatedAt: now,
+      });
+    } else if (patch.status === "active") {
+      batch.update(doc(db, "walls", wallId), {
+        activeActivityId: activityId,
+        updatedAt: now,
+      });
+    }
+    await batch.commit();
+  },
+
+  async deleteActivity(wallId, activityId) {
+    const db = requireDb();
+    const resSnap = await getDocs(
+      collection(db, "walls", wallId, "activities", activityId, "responses")
+    );
+    const batch = writeBatch(db);
+    resSnap.docs.forEach((d) => batch.delete(d.ref));
+    batch.delete(doc(db, "walls", wallId, "activities", activityId));
+    await batch.commit();
+  },
+
+  subscribeActivityResponses(wallId, activityId, cb) {
+    const db = requireDb();
+    return onSnapshot(
+      collection(db, "walls", wallId, "activities", activityId, "responses"),
+      (snap) => {
+        cb(
+          snap.docs.map((d) => ({
+            uid: d.id,
+            ...(d.data() as Omit<LiveActivityResponse, "uid">),
+          }))
+        );
+      }
+    );
+  },
+
+  async getMyActivityResponse(wallId, activityId, uid) {
+    const db = requireDb();
+    const snap = await getDoc(
+      doc(db, "walls", wallId, "activities", activityId, "responses", uid)
+    );
+    if (!snap.exists()) return null;
+    return { uid: snap.id, ...(snap.data() as Omit<LiveActivityResponse, "uid">) };
+  },
+
+  async getAllActivityResponsesForWall(wallId, activityIds) {
+    const db = requireDb();
+    const result: Record<string, LiveActivityResponse[]> = {};
+    await Promise.all(
+      activityIds.map(async (activityId) => {
+        const snap = await getDocs(
+          collection(db, "walls", wallId, "activities", activityId, "responses")
+        );
+        result[activityId] = snap.docs.map((d) => ({
+          uid: d.id,
+          ...(d.data() as Omit<LiveActivityResponse, "uid">),
+        }));
+      })
+    );
+    return result;
+  },
+
+  async submitActivityResponse(wallId, activityId, response) {
+    const db = requireDb();
+    const { uid, ...rest } = response;
+    await setDoc(
+      doc(db, "walls", wallId, "activities", activityId, "responses", uid),
+      stripUndefined({ ...rest, updatedAt: Date.now() } as Record<string, unknown>)
+    );
+  },
+
+  subscribeDanmaku(wallId, cb, limitCount = 60) {
+    const db = requireDb();
+    const q = query(
+      collection(db, "walls", wallId, "danmaku"),
+      orderBy("createdAt", "desc"),
+      limit(limitCount)
+    );
+    return onSnapshot(q, (snap) => {
+      cb(
+        snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<DanmakuMessage, "id">),
+        }))
+      );
+    });
+  },
+
+  async getAllDanmakuForWall(wallId) {
+    const db = requireDb();
+    const q = query(
+      collection(db, "walls", wallId, "danmaku"),
+      orderBy("createdAt", "asc"),
+      limit(300)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<DanmakuMessage, "id">),
+    }));
+  },
+
+  async sendDanmaku(wallId, input) {
+    const db = requireDb();
+    const now = Date.now();
+    const id = generateId("dm");
+    const msg: DanmakuMessage = {
+      id,
+      wallId,
+      authorUid: input.authorUid,
+      authorName: input.authorName,
+      isAnonymous: input.isAnonymous,
+      text: input.text.trim().slice(0, 120),
+      color: input.color,
+      pinned: false,
+      answered: false,
+      createdAt: now,
+    };
+    const { id: _id, ...payload } = msg;
+    await setDoc(doc(db, "walls", wallId, "danmaku", id), payload);
+    return msg;
+  },
+
+  async updateDanmaku(wallId, msgId, patch) {
+    const db = requireDb();
+    await updateDoc(
+      doc(db, "walls", wallId, "danmaku", msgId),
+      stripUndefined(patch as Record<string, unknown>)
+    );
+  },
+
+  async deleteDanmaku(wallId, msgId) {
+    const db = requireDb();
+    await deleteDoc(doc(db, "walls", wallId, "danmaku", msgId));
   },
 
   subscribeTakeaway(wallId, kind, cb) {

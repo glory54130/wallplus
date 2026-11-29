@@ -1,6 +1,9 @@
 import { ADMIN_EMAIL } from "@/types/wallplus";
 import type {
   Comment,
+  DanmakuMessage,
+  LiveActivity,
+  LiveActivityResponse,
   Participant,
   PollVote,
   Post,
@@ -27,6 +30,9 @@ interface LocalDbState {
   reactions: Record<string, Reaction[]>; // key: `${wallId}:${postId}`
   pollVotes: Record<string, PollVote[]>; // key: `${wallId}:${postId}`
   participants: Record<string, Participant[]>; // key: wallId
+  activities?: Record<string, LiveActivity[]>; // key: wallId
+  activityResponses?: Record<string, LiveActivityResponse[]>; // key: `${wallId}:${activityId}`
+  danmaku?: Record<string, DanmakuMessage[]>; // key: wallId
   takeaways: Record<string, TakeawayDoc>; // key: `${wallId}:draft` | `${wallId}:published`
 }
 
@@ -838,6 +844,178 @@ export const localAdapter: WallAdapter = {
       mimeType: file.type || "application/octet-stream",
       fileSize: file.size,
     };
+  },
+
+  subscribeActivities(wallId, cb) {
+    return subscribe(() => {
+      const s = loadState();
+      const list = [...(s.activities?.[wallId] || [])].sort(
+        (a, b) => b.createdAt - a.createdAt
+      );
+      cb(list);
+    });
+  },
+
+  async createActivity(wallId, input) {
+    const s = loadState();
+    const now = Date.now();
+    const act: LiveActivity = {
+      id: generateId("act"),
+      wallId,
+      type: input.type,
+      title: input.title.trim(),
+      prompt: input.prompt?.trim() || undefined,
+      screenshotUrl: input.screenshotUrl || undefined,
+      options: input.options,
+      allowMultiple: input.allowMultiple,
+      correctOptions: input.correctOptions,
+      ratingMax: input.ratingMax,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    };
+    const existingWall = s.walls[wallId];
+    saveState({
+      ...s,
+      activities: {
+        ...(s.activities || {}),
+        [wallId]: [act, ...(s.activities?.[wallId] || [])],
+      },
+      walls: existingWall
+        ? { ...s.walls, [wallId]: { ...existingWall, activeActivityId: act.id, updatedAt: now } }
+        : s.walls,
+    });
+    return act;
+  },
+
+  async updateActivity(wallId, activityId, patch) {
+    const s = loadState();
+    const now = Date.now();
+    const list = (s.activities?.[wallId] || []).map((a) =>
+      a.id === activityId ? { ...a, ...patch, updatedAt: now } : a
+    );
+    const existingWall = s.walls[wallId];
+    const nextWall =
+      existingWall && patch.status === "closed"
+        ? { ...existingWall, activeActivityId: null, updatedAt: now }
+        : existingWall && patch.status === "active"
+          ? { ...existingWall, activeActivityId: activityId, updatedAt: now }
+          : existingWall;
+    saveState({
+      ...s,
+      activities: { ...(s.activities || {}), [wallId]: list },
+      walls: nextWall ? { ...s.walls, [wallId]: nextWall } : s.walls,
+    });
+  },
+
+  async deleteActivity(wallId, activityId) {
+    const s = loadState();
+    const nextRes = { ...(s.activityResponses || {}) };
+    delete nextRes[`${wallId}:${activityId}`];
+    saveState({
+      ...s,
+      activities: {
+        ...(s.activities || {}),
+        [wallId]: (s.activities?.[wallId] || []).filter((a) => a.id !== activityId),
+      },
+      activityResponses: nextRes,
+    });
+  },
+
+  subscribeActivityResponses(wallId, activityId, cb) {
+    return subscribe(() => {
+      const s = loadState();
+      cb([...(s.activityResponses?.[`${wallId}:${activityId}`] || [])]);
+    });
+  },
+
+  async getMyActivityResponse(wallId, activityId, uid) {
+    const s = loadState();
+    const list = s.activityResponses?.[`${wallId}:${activityId}`] || [];
+    return list.find((r) => r.uid === uid) || null;
+  },
+
+  async getAllActivityResponsesForWall(wallId, activityIds) {
+    const s = loadState();
+    const res: Record<string, LiveActivityResponse[]> = {};
+    for (const id of activityIds) {
+      res[id] = [...(s.activityResponses?.[`${wallId}:${id}`] || [])];
+    }
+    return res;
+  },
+
+  async submitActivityResponse(wallId, activityId, response) {
+    const s = loadState();
+    const key = `${wallId}:${activityId}`;
+    const others = (s.activityResponses?.[key] || []).filter(
+      (r) => r.uid !== response.uid
+    );
+    saveState({
+      ...s,
+      activityResponses: {
+        ...(s.activityResponses || {}),
+        [key]: [...others, { ...response, updatedAt: Date.now() }],
+      },
+    });
+  },
+
+  subscribeDanmaku(wallId, cb, limitCount = 60) {
+    return subscribe(() => {
+      const s = loadState();
+      const list = [...(s.danmaku?.[wallId] || [])]
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, limitCount);
+      cb(list);
+    });
+  },
+
+  async getAllDanmakuForWall(wallId) {
+    const s = loadState();
+    return [...(s.danmaku?.[wallId] || [])].sort((a, b) => a.createdAt - b.createdAt);
+  },
+
+  async sendDanmaku(wallId, input) {
+    const s = loadState();
+    const msg: DanmakuMessage = {
+      id: generateId("dm"),
+      wallId,
+      authorUid: input.authorUid,
+      authorName: input.authorName,
+      isAnonymous: input.isAnonymous,
+      text: input.text.trim().slice(0, 120),
+      color: input.color,
+      pinned: false,
+      answered: false,
+      createdAt: Date.now(),
+    };
+    saveState({
+      ...s,
+      danmaku: {
+        ...(s.danmaku || {}),
+        [wallId]: [msg, ...(s.danmaku?.[wallId] || [])],
+      },
+    });
+    return msg;
+  },
+
+  async updateDanmaku(wallId, msgId, patch) {
+    const s = loadState();
+    const list = (s.danmaku?.[wallId] || []).map((m) =>
+      m.id === msgId ? { ...m, ...patch } : m
+    );
+    saveState({
+      ...s,
+      danmaku: { ...(s.danmaku || {}), [wallId]: list },
+    });
+  },
+
+  async deleteDanmaku(wallId, msgId) {
+    const s = loadState();
+    const list = (s.danmaku?.[wallId] || []).filter((m) => m.id !== msgId);
+    saveState({
+      ...s,
+      danmaku: { ...(s.danmaku || {}), [wallId]: list },
+    });
   },
 
   subscribeTakeaway(wallId, kind, cb) {

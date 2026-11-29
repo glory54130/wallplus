@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Check,
   ChevronLeft,
@@ -9,10 +10,13 @@ import {
   EyeOff,
   GraduationCap,
   Lock,
+  MessageSquare,
   Palette,
   Plus,
   QrCode,
+  Tv,
   Unlock,
+  Zap,
 } from "lucide-react";
 import {
   WALL_THEMES,
@@ -36,6 +40,10 @@ interface PresenterBarProps {
   onOpenTakeaway: () => void;
   onReopenClass: () => void;
   onPreviewStudent?: () => void;
+  onOpenLiveStudio?: () => void;
+  hasActiveActivity?: boolean;
+  onOpenDanmakuDrawer?: () => void;
+  danmakuCount?: number;
 }
 
 export function PresenterBar({
@@ -53,6 +61,10 @@ export function PresenterBar({
   onOpenTakeaway,
   onReopenClass,
   onPreviewStudent,
+  onOpenLiveStudio,
+  hasActiveActivity = false,
+  onOpenDanmakuDrawer,
+  danmakuCount = 0,
 }: PresenterBarProps) {
   const [themeOpen, setThemeOpen] = useState(false);
   const themeRef = useRef<HTMLDivElement | null>(null);
@@ -118,6 +130,49 @@ export function PresenterBar({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {onOpenLiveStudio && (
+              <button
+                type="button"
+                onClick={onOpenLiveStudio}
+                className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold shadow-sm transition ${
+                  hasActiveActivity
+                    ? "bg-gradient-to-r from-emerald-500 to-teal-500 text-white ring-2 ring-emerald-300/60"
+                    : "bg-gradient-to-r from-amber-500 to-rose-500 text-white hover:brightness-110"
+                }`}
+                title="截取簡報畫面或直接出即時互動題（投票／選擇／問答文字雲／評分／圖上點選／電寫）"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                {hasActiveActivity ? "互動進行中" : "截圖出題"}
+              </button>
+            )}
+
+            {onOpenDanmakuDrawer && (
+              <button
+                type="button"
+                onClick={onOpenDanmakuDrawer}
+                className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-100 transition hover:bg-white/15"
+                title="管理課堂彈幕提問與即時文字雲"
+              >
+                <MessageSquare className="h-3.5 w-3.5 text-sky-300" />
+                彈幕
+                {danmakuCount > 0 && (
+                  <span className="rounded-full bg-indigo-500 px-1.5 text-[10px] font-extrabold text-white">
+                    {danmakuCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            <Link
+              href={`/wall/${wall.id}/live`}
+              target="_blank"
+              className="flex items-center gap-1 rounded-lg border border-violet-400/30 bg-violet-500/15 px-2.5 py-1 text-xs font-medium text-violet-200 transition hover:bg-violet-500/25"
+              title="開啟全螢幕大屏投影頁（支援飛彈幕、即時文字雲與互動統計，適合雙螢幕投放）"
+            >
+              <Tv className="h-3.5 w-3.5" />
+              大屏投影
+            </Link>
+
             {onPreviewStudent && (
               <button
                 type="button"
