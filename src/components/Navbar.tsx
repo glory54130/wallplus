@@ -7,7 +7,6 @@ import {
   LogIn,
   LogOut,
   ShieldCheck,
-  Sparkles,
   UserCheck,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
@@ -39,13 +38,13 @@ export function Navbar({
       >
         <div className="flex items-center gap-3">
           <Link href="/" className="group flex items-center gap-2">
-            <div
-              className={`flex items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 shadow-lg shadow-indigo-500/25 transition-transform group-hover:scale-105 ${
-                compact ? "h-7 w-7 rounded-lg" : "h-9 w-9"
+            <img
+              src="/wallplus-icon.png"
+              alt="Wallplus"
+              className={`shrink-0 object-contain transition-transform group-hover:scale-105 ${
+                compact ? "h-7 w-7 rounded-lg" : "h-9 w-9 rounded-xl"
               }`}
-            >
-              <Sparkles className={compact ? "h-4 w-4 text-white" : "h-5 w-5 text-white"} />
-            </div>
+            />
             <div className="leading-tight">
               <span
                 className={`font-bold tracking-tight text-white ${
