@@ -116,6 +116,7 @@ export interface Wall {
   danmakuEnabled?: boolean;
   danmakuAnonymous?: boolean;
   activeActivityId?: string | null;
+  shortUrl?: string;
   createdAt: number;
   updatedAt: number;
 }

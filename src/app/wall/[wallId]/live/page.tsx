@@ -314,6 +314,9 @@ export default function LiveProjectionPage() {
         title={wall.title}
         wallCode={wall.id}
         url={shareUrl}
+        shortUrl={wall.shortUrl}
+        canCreateShortUrl={isInstructor}
+        onSaveShortUrl={(shortUrl) => svc.updateWall(wall.id, { shortUrl })}
       />
     </div>
   );

@@ -36,6 +36,7 @@ rules_version = '2';
 //   - danmakuEnabled: bool (optional, defaults to true when absent)
 //   - danmakuAnonymous: bool (optional)
 //   - activeActivityId: string | null (optional, <= 120 chars)
+//   - shortUrl: string | null (optional, <= 300 chars, '' or http(s):// URL)
 //   - createdAt: number (required, > 0, immutable)
 //   - updatedAt: number (required, > 0)
 //
@@ -261,7 +262,7 @@ service cloud.firestore {
       let allowed = [
         'title', 'description', 'status', 'themeId', 'ownerEmail',
         'takeawayStatus', 'autoLockPrevious', 'createdAt', 'updatedAt',
-        'danmakuEnabled', 'danmakuAnonymous', 'activeActivityId'
+        'danmakuEnabled', 'danmakuAnonymous', 'activeActivityId', 'shortUrl'
       ];
       let required = [
         'title', 'description', 'status', 'themeId', 'ownerEmail',
@@ -282,7 +283,12 @@ service cloud.firestore {
              (!('danmakuAnonymous' in data) || data.danmakuAnonymous is bool) &&
              (!('activeActivityId' in data) ||
               data.activeActivityId == null ||
-              (data.activeActivityId is string && data.activeActivityId.size() <= 120));
+              (data.activeActivityId is string && data.activeActivityId.size() <= 120)) &&
+             (!('shortUrl' in data) ||
+              data.shortUrl == null ||
+              (data.shortUrl is string &&
+               data.shortUrl.size() <= 300 &&
+               (data.shortUrl == '' || data.shortUrl.matches('^https?://.*'))));
     }
 
     function isValidSection(data, wallId) {

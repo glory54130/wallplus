@@ -81,6 +81,7 @@ export interface WallAdapter {
         | "danmakuEnabled"
         | "danmakuAnonymous"
         | "activeActivityId"
+        | "shortUrl"
       >
     >
   ): Promise<void>;

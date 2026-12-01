@@ -423,6 +423,28 @@ export default function AdminDashboardPage() {
                             </button>
                           </div>
                         </div>
+                        {wall.shortUrl && (
+                          <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-1.5">
+                            <span className="truncate font-mono text-xs font-bold text-emerald-200">
+                              🔗 {wall.shortUrl.replace(/^https?:\/\//i, "")}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(wall.shortUrl!);
+                                  setCopiedWallId(`${wall.id}:short`);
+                                  setTimeout(() => setCopiedWallId(null), 1800);
+                                } catch {
+                                  // ignore
+                                }
+                              }}
+                              className="shrink-0 rounded-md bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/35"
+                            >
+                              {copiedWallId === `${wall.id}:short` ? "已複製" : "複製短網址"}
+                            </button>
+                          </div>
+                        )}
                         <p className="mt-2.5 text-xs text-slate-500">
                           最後更新：{formatDateTime(wall.updatedAt)}
                         </p>
@@ -895,6 +917,13 @@ export default function AdminDashboardPage() {
         title={qrWall?.title || ""}
         wallCode={qrWall?.id}
         url={qrWall ? `${origin}/wall/${qrWall.id}` : ""}
+        shortUrl={qrWall ? walls.find((w) => w.id === qrWall.id)?.shortUrl || qrWall.shortUrl : undefined}
+        canCreateShortUrl
+        onSaveShortUrl={async (shortUrl) => {
+          if (!qrWall) return;
+          await getWallService().updateWall(qrWall.id, { shortUrl });
+          setQrWall((prev) => (prev ? { ...prev, shortUrl } : null));
+        }}
       />
       <CopyrightFooter variant="dark" />
     </div>
