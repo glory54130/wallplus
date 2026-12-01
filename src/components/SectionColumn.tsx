@@ -13,7 +13,7 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import type { Post, Section, SectionVisibility, WallStatus } from "@/types/wallplus";
+import type { Post, PostSortOrder, Section, SectionVisibility, WallStatus } from "@/types/wallplus";
 import { PostCard } from "./PostCard";
 
 interface SectionColumnProps {
@@ -23,6 +23,7 @@ interface SectionColumnProps {
   index: number;
   totalSections: number;
   posts: Post[];
+  postSortOrder?: PostSortOrder;
   isInstructor: boolean;
   isLightBg: boolean;
   isDragOver?: boolean;
@@ -59,6 +60,7 @@ export function SectionColumn({
   index,
   totalSections,
   posts,
+  postSortOrder = "newest",
   isInstructor,
   isLightBg,
   isDragOver = false,
@@ -102,7 +104,9 @@ export function SectionColumn({
 
   const sortedPosts = [...posts].sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-    return b.createdAt - a.createdAt;
+    return postSortOrder === "oldest"
+      ? a.createdAt - b.createdAt
+      : b.createdAt - a.createdAt;
   });
 
   const isHidden = section.visibility === "hidden";

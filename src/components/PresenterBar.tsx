@@ -3,6 +3,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -20,6 +22,7 @@ import {
 } from "lucide-react";
 import {
   WALL_THEMES,
+  type PostSortOrder,
   type Section,
   type SectionVisibility,
   type Wall,
@@ -34,6 +37,7 @@ interface PresenterBarProps {
   onStepPrev: () => void;
   onSetSectionVisibility: (sectionId: string, visibility: SectionVisibility) => void;
   onToggleAutoLock: (enabled: boolean) => void;
+  onChangePostSortOrder?: (order: PostSortOrder) => void;
   onChangeTheme?: (themeId: string) => void;
   onAddSection: () => void;
   onOpenQr: () => void;
@@ -55,6 +59,7 @@ export function PresenterBar({
   onStepPrev,
   onSetSectionVisibility,
   onToggleAutoLock,
+  onChangePostSortOrder,
   onChangeTheme,
   onAddSection,
   onOpenQr,
@@ -193,6 +198,31 @@ export function PresenterBar({
               <Plus className="h-3.5 w-3.5" />
               新增區段
             </button>
+
+            {onChangePostSortOrder && (
+              <button
+                type="button"
+                onClick={() =>
+                  onChangePostSortOrder(
+                    wall.postSortOrder === "oldest" ? "newest" : "oldest"
+                  )
+                }
+                className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-100 transition hover:bg-white/15"
+                title="切換貼文排序方式（即時同步給全體學員，釘選貼文仍置頂）"
+              >
+                {wall.postSortOrder === "oldest" ? (
+                  <>
+                    <ArrowUpNarrowWide className="h-3.5 w-3.5 text-amber-300" />
+                    最舊在上
+                  </>
+                ) : (
+                  <>
+                    <ArrowDownWideNarrow className="h-3.5 w-3.5 text-emerald-300" />
+                    最新在上
+                  </>
+                )}
+              </button>
+            )}
 
             {onChangeTheme && (
               <div ref={themeRef} className="relative">

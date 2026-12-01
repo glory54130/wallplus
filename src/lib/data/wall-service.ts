@@ -82,6 +82,7 @@ export interface WallAdapter {
         | "danmakuAnonymous"
         | "activeActivityId"
         | "shortUrl"
+        | "postSortOrder"
       >
     >
   ): Promise<void>;

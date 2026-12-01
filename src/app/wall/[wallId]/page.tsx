@@ -512,6 +512,9 @@ export default function WallBoardPage() {
           onToggleAutoLock={(enabled) =>
             svc.updateWall(wallId, { autoLockPrevious: enabled })
           }
+          onChangePostSortOrder={(postSortOrder) =>
+            svc.updateWall(wallId, { postSortOrder })
+          }
           onChangeTheme={(themeId) => svc.updateWall(wallId, { themeId })}
           onAddSection={() => setShowAddSection(true)}
           onOpenQr={() => setShowQr(true)}
@@ -657,6 +660,7 @@ export default function WallBoardPage() {
             index={idx}
             totalSections={visibleSections.length}
             posts={filteredPosts.filter((p) => p.sectionId === sec.id)}
+            postSortOrder={wall.postSortOrder || "newest"}
             isInstructor={isInstructor}
             isLightBg={light}
             isDragOver={dragOverSectionId === sec.id && draggingSectionId !== sec.id}

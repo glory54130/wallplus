@@ -1,5 +1,7 @@
 export type WallStatus = "active" | "dismissed";
 
+export type PostSortOrder = "newest" | "oldest";
+
 export type SectionVisibility = "hidden" | "open" | "locked";
 
 export type TakeawayStatus = "none" | "draft" | "published";
@@ -117,6 +119,7 @@ export interface Wall {
   danmakuAnonymous?: boolean;
   activeActivityId?: string | null;
   shortUrl?: string;
+  postSortOrder?: PostSortOrder;
   createdAt: number;
   updatedAt: number;
 }

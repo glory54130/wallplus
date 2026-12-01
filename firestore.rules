@@ -37,6 +37,7 @@ rules_version = '2';
 //   - danmakuAnonymous: bool (optional)
 //   - activeActivityId: string | null (optional, <= 120 chars)
 //   - shortUrl: string | null (optional, <= 300 chars, '' or http(s):// URL)
+//   - postSortOrder: string (optional, 'newest' | 'oldest')
 //   - createdAt: number (required, > 0, immutable)
 //   - updatedAt: number (required, > 0)
 //
@@ -262,7 +263,8 @@ service cloud.firestore {
       let allowed = [
         'title', 'description', 'status', 'themeId', 'ownerEmail',
         'takeawayStatus', 'autoLockPrevious', 'createdAt', 'updatedAt',
-        'danmakuEnabled', 'danmakuAnonymous', 'activeActivityId', 'shortUrl'
+        'danmakuEnabled', 'danmakuAnonymous', 'activeActivityId', 'shortUrl',
+        'postSortOrder'
       ];
       let required = [
         'title', 'description', 'status', 'themeId', 'ownerEmail',
@@ -288,7 +290,8 @@ service cloud.firestore {
               data.shortUrl == null ||
               (data.shortUrl is string &&
                data.shortUrl.size() <= 300 &&
-               (data.shortUrl == '' || data.shortUrl.matches('^https?://.*'))));
+               (data.shortUrl == '' || data.shortUrl.matches('^https?://.*')))) &&
+             (!('postSortOrder' in data) || data.postSortOrder in ['newest', 'oldest']);
     }
 
     function isValidSection(data, wallId) {
