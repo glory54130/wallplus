@@ -318,45 +318,49 @@ export default function PublishedTakeawayPage() {
               </>
             )}
 
-            <button
-              type="button"
-              onClick={() =>
-                downloadTextFile(
-                  `${wall?.title || takeaway?.wallTitle || "Wallplus"}-${
-                    isInstructor && viewMode === "instructor" ? "講師總結" : "個人Takeaway"
-                  }.md`,
-                  isInstructor && viewMode === "instructor"
-                    ? `${draftTakeaway?.markdown || takeaway?.markdown || ""}${
-                        draftTakeaway?.instructorMarkdown
-                          ? `\n\n---\n\n${draftTakeaway.instructorMarkdown}`
-                          : ""
-                      }`
-                    : buildPersonalMarkdown()
-                )
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-            >
-              <Download className="h-3.5 w-3.5" />
-              下載 Markdown
-            </button>
+            {(Boolean(takeaway) || isInstructor) && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTextFile(
+                      `${wall?.title || takeaway?.wallTitle || "Wallplus"}-${
+                        isInstructor && viewMode === "instructor" ? "講師總結" : "個人Takeaway"
+                      }.md`,
+                      isInstructor && viewMode === "instructor"
+                        ? `${draftTakeaway?.markdown || takeaway?.markdown || ""}${
+                            draftTakeaway?.instructorMarkdown
+                              ? `\n\n---\n\n${draftTakeaway.instructorMarkdown}`
+                              : ""
+                          }`
+                        : buildPersonalMarkdown()
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  下載 Markdown
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setShowQr(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-            >
-              <QrCode className="h-3.5 w-3.5" />
-              分享 QR
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setShowQr(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+                >
+                  <QrCode className="h-3.5 w-3.5" />
+                  分享 QR
+                </button>
 
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-500"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              匯出 PDF / 列印
-            </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-500"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  匯出 PDF / 列印
+                </button>
+              </>
+            )}
           </div>
         </div>
 
