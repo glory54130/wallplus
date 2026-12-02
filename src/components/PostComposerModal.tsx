@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
   ExternalLink,
@@ -112,6 +112,52 @@ export function PostComposerModal({
   const [quickSearchSeed, setQuickSearchSeed] = useState("");
   const [busyMessage, setBusyMessage] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+
+  const pasteUploadRef = useRef<((blob: Blob, fileName: string) => void) | null>(
+    null
+  );
+
+  // Support direct Ctrl+V / Cmd+V screenshot & image pasting anywhere in the composer
+  useEffect(() => {
+    if (!open || toolView === "draw") return;
+    const handleWindowPaste = (e: ClipboardEvent) => {
+      if (busyMessage) return;
+      const items = e.clipboardData?.items;
+      let imageFile: File | null = null;
+      if (items) {
+        for (let i = 0; i < items.length; i += 1) {
+          const item = items[i];
+          if (item.kind === "file" && item.type.startsWith("image/")) {
+            imageFile = item.getAsFile();
+            if (imageFile) break;
+          }
+        }
+      }
+      if (!imageFile && e.clipboardData?.files?.length) {
+        for (let i = 0; i < e.clipboardData.files.length; i += 1) {
+          const f = e.clipboardData.files[i];
+          if (f.type.startsWith("image/")) {
+            imageFile = f;
+            break;
+          }
+        }
+      }
+      if (!imageFile) return;
+
+      e.preventDefault();
+      const ext =
+        imageFile.type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
+      const fileName =
+        imageFile.name && imageFile.name !== "image.png"
+          ? imageFile.name
+          : `screenshot_${Date.now()}.${ext}`;
+      pasteUploadRef.current?.(imageFile, fileName);
+    };
+
+    window.addEventListener("paste", handleWindowPaste);
+    return () => window.removeEventListener("paste", handleWindowPaste);
+  }, [open, toolView, busyMessage]);
 
   if (!open) return null;
 
@@ -167,9 +213,36 @@ export function PostComposerModal({
     }
   };
 
+  pasteUploadRef.current = (blob, fileName) => {
+    void uploadBlobAsAttachment(blob, fileName, "upload");
+  };
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
+    if (!file) return;
+    await uploadBlobAsAttachment(file, file.name, "upload");
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLFormElement>) => {
+    if (e.dataTransfer.types.includes("Files")) {
+      e.preventDefault();
+      if (!isDraggingFile) setIsDraggingFile(true);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLFormElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setIsDraggingFile(false);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLFormElement>) => {
+    if (!e.dataTransfer.files?.length) return;
+    e.preventDefault();
+    setIsDraggingFile(false);
+    if (busyMessage) return;
+    const file = e.dataTransfer.files[0];
     if (!file) return;
     await uploadBlobAsAttachment(file, file.name, "upload");
   };
@@ -365,8 +438,25 @@ export function PostComposerModal({
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/75 p-0 backdrop-blur-sm sm:items-center sm:p-4">
       <form
         onSubmit={handleSubmit}
-        className="relative flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:max-h-[90vh] sm:rounded-3xl"
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={`relative flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border bg-white text-slate-900 shadow-2xl transition sm:max-h-[90vh] sm:rounded-3xl ${
+          isDraggingFile
+            ? "border-indigo-500 ring-4 ring-indigo-500/30"
+            : "border-slate-200"
+        }`}
       >
+        {isDraggingFile && (
+          <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-indigo-600/15 backdrop-blur-[1px]">
+            <div className="rounded-2xl border-2 border-dashed border-indigo-500 bg-white/95 px-6 py-4 text-center shadow-lg">
+              <Upload className="mx-auto h-7 w-7 text-indigo-600" />
+              <p className="mt-1.5 text-sm font-bold text-indigo-700">
+                放開滑鼠即可附加截圖或檔案
+              </p>
+            </div>
+          </div>
+        )}
         {/* Fixed Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
           <div>
@@ -427,7 +517,7 @@ export function PostComposerModal({
             rows={3}
             value={body}
             onChange={(e) => setBody(e.target.value)}
-            placeholder="寫下你的想法、問題或分享內容..."
+            placeholder="寫下你的想法、問題或分享內容...（支援直接按 Ctrl+V 貼上截圖）"
             maxLength={4000}
             className="w-full resize-none rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-800 placeholder-slate-400 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 sm:text-sm"
           />
@@ -496,8 +586,8 @@ export function PostComposerModal({
           {toolView === "none" && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-3">
               <div className="flex items-center gap-2 text-xs text-slate-600">
-                <Paperclip className="h-4 w-4 text-indigo-500" />
-                <span>附加檔案、拍照、錄影、錄音、塗鴉、相簿、YouTube、Google Drive 或地點</span>
+                <Paperclip className="h-4 w-4 shrink-0 text-indigo-500" />
+                <span>可直接按 Ctrl+V 貼上截圖、拖曳檔案，或附加拍照、錄影、塗鴉、YouTube 等</span>
               </div>
               <div className="flex items-center gap-2">
                 <button
