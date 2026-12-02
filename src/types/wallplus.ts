@@ -106,6 +106,24 @@ export interface DanmakuMessage {
   createdAt: number;
 }
 
+export interface WallBuzzerState {
+  id: string;
+  status: "open" | "claimed" | "closed";
+  prompt?: string;
+  startedAt: number;
+  winnerUid?: string | null;
+  winnerName?: string | null;
+  claimedAt?: number | null;
+  elapsedMs?: number | null;
+}
+
+export interface WallDrawState {
+  winnerUid: string;
+  winnerName: string;
+  drawnAt: number;
+  round: number;
+}
+
 export interface Wall {
   id: string;
   title: string;
@@ -120,6 +138,8 @@ export interface Wall {
   activeActivityId?: string | null;
   shortUrl?: string;
   postSortOrder?: PostSortOrder;
+  buzzer?: WallBuzzerState | null;
+  activeDraw?: WallDrawState | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -214,7 +234,14 @@ export interface Participant {
   nickname: string;
   joinedAt: number;
   lastActiveAt: number;
+  score?: number;
+  postCount?: number;
+  danmakuCount?: number;
+  bonusPoints?: number;
 }
+
+export const POINTS_PER_POST = 10;
+export const POINTS_PER_DANMAKU = 10;
 
 export interface TakeawayStats {
   participantCount: number;

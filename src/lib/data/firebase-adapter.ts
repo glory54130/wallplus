@@ -9,6 +9,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   setDoc,
   updateDoc,
   where,
@@ -16,6 +17,7 @@ import {
 } from "firebase/firestore";
 import { getFirebaseDb } from "@/lib/firebase";
 import { generateId, generateWallCode } from "@/lib/utils";
+import { POINTS_PER_DANMAKU, POINTS_PER_POST } from "@/types/wallplus";
 import type {
   Comment,
   DanmakuMessage,
@@ -448,6 +450,40 @@ export const firebaseAdapter: WallAdapter = {
       doc(db, "walls", input.wallId, "posts", postId),
       stripUndefined(data as unknown as Record<string, unknown>)
     );
+
+    // Auto +10 points for student post
+    if (input.authorRole === "student") {
+      try {
+        const pRef = doc(db, "walls", input.wallId, "participants", input.authorUid);
+        const snap = await getDoc(pRef);
+        if (snap.exists()) {
+          await updateDoc(pRef, {
+            nickname: input.authorName,
+            lastActiveAt: now,
+            score: increment(POINTS_PER_POST),
+            postCount: increment(1),
+          });
+        } else {
+          await setDoc(pRef, {
+            nickname: input.authorName,
+            joinedAt: now,
+            lastActiveAt: now,
+            score: 0,
+            postCount: 0,
+            danmakuCount: 0,
+            bonusPoints: 0,
+          });
+          await updateDoc(pRef, {
+            lastActiveAt: now,
+            score: increment(POINTS_PER_POST),
+            postCount: increment(1),
+          });
+        }
+      } catch {
+        // Non-blocking: post already succeeded
+      }
+    }
+
     return { id: postId, ...data };
   },
 
@@ -599,11 +635,73 @@ export const firebaseAdapter: WallAdapter = {
   async registerParticipant(wallId, uid, nickname) {
     const db = requireDb();
     const now = Date.now();
-    await setDoc(
-      doc(db, "walls", wallId, "participants", uid),
-      { nickname, joinedAt: now, lastActiveAt: now },
-      { merge: true }
-    );
+    const pRef = doc(db, "walls", wallId, "participants", uid);
+    const snap = await getDoc(pRef);
+    if (snap.exists()) {
+      await updateDoc(pRef, { nickname, lastActiveAt: now });
+    } else {
+      await setDoc(pRef, {
+        nickname,
+        joinedAt: now,
+        lastActiveAt: now,
+        score: 0,
+        postCount: 0,
+        danmakuCount: 0,
+        bonusPoints: 0,
+      });
+    }
+  },
+
+  async awardBonusPoints(wallId, uid, deltaPoints) {
+    const db = requireDb();
+    const pRef = doc(db, "walls", wallId, "participants", uid);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(pRef);
+      if (!snap.exists()) return;
+      const cur = snap.data() as Omit<Participant, "uid">;
+      const curBonus = typeof cur.bonusPoints === "number" ? cur.bonusPoints : 0;
+      const curScore = typeof cur.score === "number" ? cur.score : 0;
+      const nextBonus = Math.max(0, curBonus + deltaPoints);
+      const nextScore = Math.max(0, curScore + deltaPoints);
+      tx.update(pRef, {
+        bonusPoints: nextBonus,
+        score: nextScore,
+        lastActiveAt: Date.now(),
+      });
+    });
+  },
+
+  async claimBuzzer(wallId, buzzerId, uid, nickname) {
+    const db = requireDb();
+    const wallRef = doc(db, "walls", wallId);
+    return runTransaction(db, async (tx) => {
+      const snap = await tx.get(wallRef);
+      if (!snap.exists()) return { won: false };
+      const data = snap.data() as Omit<Wall, "id">;
+      const b = data.buzzer;
+      if (!b || b.id !== buzzerId) return { won: false };
+      if (b.status !== "open") {
+        return {
+          won: b.winnerUid === uid,
+          winnerName: b.winnerName || undefined,
+          elapsedMs: b.elapsedMs ?? undefined,
+        };
+      }
+      const now = Date.now();
+      const elapsedMs = Math.max(0, now - b.startedAt);
+      tx.update(wallRef, {
+        buzzer: {
+          ...b,
+          status: "claimed",
+          winnerUid: uid,
+          winnerName: nickname,
+          claimedAt: now,
+          elapsedMs,
+        },
+        updatedAt: now,
+      });
+      return { won: true, winnerName: nickname, elapsedMs };
+    });
   },
 
   async uploadMedia(wallId, authorUid, file, fileName) {
@@ -891,6 +989,40 @@ export const firebaseAdapter: WallAdapter = {
     };
     const { id: _id, ...payload } = msg;
     await setDoc(doc(db, "walls", wallId, "danmaku", id), payload);
+
+    // Auto +10 points for participant danmaku
+    if (input.awardPoints !== false) {
+      try {
+        const pRef = doc(db, "walls", wallId, "participants", input.authorUid);
+        const snap = await getDoc(pRef);
+        if (snap.exists()) {
+          await updateDoc(pRef, {
+            nickname: input.authorName,
+            lastActiveAt: now,
+            score: increment(POINTS_PER_DANMAKU),
+            danmakuCount: increment(1),
+          });
+        } else {
+          await setDoc(pRef, {
+            nickname: input.authorName,
+            joinedAt: now,
+            lastActiveAt: now,
+            score: 0,
+            postCount: 0,
+            danmakuCount: 0,
+            bonusPoints: 0,
+          });
+          await updateDoc(pRef, {
+            lastActiveAt: now,
+            score: increment(POINTS_PER_DANMAKU),
+            danmakuCount: increment(1),
+          });
+        }
+      } catch {
+        // Non-blocking
+      }
+    }
+
     return msg;
   },
 

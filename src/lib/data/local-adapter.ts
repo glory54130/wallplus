@@ -1,4 +1,4 @@
-import { ADMIN_EMAIL } from "@/types/wallplus";
+import { ADMIN_EMAIL, POINTS_PER_DANMAKU, POINTS_PER_POST } from "@/types/wallplus";
 import type {
   Comment,
   DanmakuMessage,
@@ -669,11 +669,49 @@ export const localAdapter: WallAdapter = {
       createdAt: now,
       updatedAt: now,
     };
+    const curParticipants = s.participants[input.wallId] || [];
+    const nextParticipants =
+      input.authorRole === "student"
+        ? (() => {
+            const exists = curParticipants.some((p) => p.uid === input.authorUid);
+            if (exists) {
+              return curParticipants.map((p) =>
+                p.uid === input.authorUid
+                  ? {
+                      ...p,
+                      nickname: input.authorName,
+                      lastActiveAt: now,
+                      score: (p.score || 0) + POINTS_PER_POST,
+                      postCount: (p.postCount || 0) + 1,
+                    }
+                  : p
+              );
+            }
+            return [
+              ...curParticipants,
+              {
+                uid: input.authorUid,
+                nickname: input.authorName,
+                joinedAt: now,
+                lastActiveAt: now,
+                score: POINTS_PER_POST,
+                postCount: 1,
+                danmakuCount: 0,
+                bonusPoints: 0,
+              },
+            ];
+          })()
+        : curParticipants;
+
     saveState({
       ...s,
       posts: {
         ...s.posts,
         [input.wallId]: [post, ...(s.posts[input.wallId] || [])],
+      },
+      participants: {
+        ...s.participants,
+        [input.wallId]: nextParticipants,
       },
     });
     return post;
@@ -826,11 +864,77 @@ export const localAdapter: WallAdapter = {
     const next =
       idx >= 0
         ? current.map((p, i) => (i === idx ? { ...p, nickname, lastActiveAt: now } : p))
-        : [...current, { uid, nickname, joinedAt: now, lastActiveAt: now }];
+        : [
+            ...current,
+            {
+              uid,
+              nickname,
+              joinedAt: now,
+              lastActiveAt: now,
+              score: 0,
+              postCount: 0,
+              danmakuCount: 0,
+              bonusPoints: 0,
+            },
+          ];
     saveState({
       ...s,
       participants: { ...s.participants, [wallId]: next },
     });
+  },
+
+  async awardBonusPoints(wallId, uid, deltaPoints) {
+    const s = loadState();
+    const now = Date.now();
+    const current = s.participants[wallId] || [];
+    const next = current.map((p) =>
+      p.uid === uid
+        ? {
+            ...p,
+            bonusPoints: Math.max(0, (p.bonusPoints || 0) + deltaPoints),
+            score: Math.max(0, (p.score || 0) + deltaPoints),
+            lastActiveAt: now,
+          }
+        : p
+    );
+    saveState({
+      ...s,
+      participants: { ...s.participants, [wallId]: next },
+    });
+  },
+
+  async claimBuzzer(wallId, buzzerId, uid, nickname) {
+    const s = loadState();
+    const w = s.walls[wallId];
+    if (!w || !w.buzzer || w.buzzer.id !== buzzerId) return { won: false };
+    if (w.buzzer.status !== "open") {
+      return {
+        won: w.buzzer.winnerUid === uid,
+        winnerName: w.buzzer.winnerName || undefined,
+        elapsedMs: w.buzzer.elapsedMs ?? undefined,
+      };
+    }
+    const now = Date.now();
+    const elapsedMs = Math.max(0, now - w.buzzer.startedAt);
+    saveState({
+      ...s,
+      walls: {
+        ...s.walls,
+        [wallId]: {
+          ...w,
+          buzzer: {
+            ...w.buzzer,
+            status: "claimed",
+            winnerUid: uid,
+            winnerName: nickname,
+            claimedAt: now,
+            elapsedMs,
+          },
+          updatedAt: now,
+        },
+      },
+    });
+    return { won: true, winnerName: nickname, elapsedMs };
   },
 
   async uploadMedia(_wallId, _authorUid, file, fileName) {
@@ -988,11 +1092,50 @@ export const localAdapter: WallAdapter = {
       answered: false,
       createdAt: Date.now(),
     };
+    const now = msg.createdAt;
+    const curParticipants = s.participants[wallId] || [];
+    const nextParticipants =
+      input.awardPoints !== false
+        ? (() => {
+            const exists = curParticipants.some((p) => p.uid === input.authorUid);
+            if (exists) {
+              return curParticipants.map((p) =>
+                p.uid === input.authorUid
+                  ? {
+                      ...p,
+                      nickname: input.authorName,
+                      lastActiveAt: now,
+                      score: (p.score || 0) + POINTS_PER_DANMAKU,
+                      danmakuCount: (p.danmakuCount || 0) + 1,
+                    }
+                  : p
+              );
+            }
+            return [
+              ...curParticipants,
+              {
+                uid: input.authorUid,
+                nickname: input.authorName,
+                joinedAt: now,
+                lastActiveAt: now,
+                score: POINTS_PER_DANMAKU,
+                postCount: 0,
+                danmakuCount: 1,
+                bonusPoints: 0,
+              },
+            ];
+          })()
+        : curParticipants;
+
     saveState({
       ...s,
       danmaku: {
         ...(s.danmaku || {}),
         [wallId]: [msg, ...(s.danmaku?.[wallId] || [])],
+      },
+      participants: {
+        ...s.participants,
+        [wallId]: nextParticipants,
       },
     });
     return msg;

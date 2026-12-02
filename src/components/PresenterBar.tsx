@@ -8,6 +8,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Dices,
   Eye,
   EyeOff,
   GraduationCap,
@@ -16,6 +17,7 @@ import {
   Palette,
   Plus,
   QrCode,
+  Trophy,
   Tv,
   Unlock,
   Zap,
@@ -48,6 +50,9 @@ interface PresenterBarProps {
   hasActiveActivity?: boolean;
   onOpenDanmakuDrawer?: () => void;
   danmakuCount?: number;
+  onOpenGames?: () => void;
+  hasActiveBuzzer?: boolean;
+  onOpenLeaderboard?: () => void;
 }
 
 export function PresenterBar({
@@ -70,6 +75,9 @@ export function PresenterBar({
   hasActiveActivity = false,
   onOpenDanmakuDrawer,
   danmakuCount = 0,
+  onOpenGames,
+  hasActiveBuzzer = false,
+  onOpenLeaderboard,
 }: PresenterBarProps) {
   const [themeOpen, setThemeOpen] = useState(false);
   const themeRef = useRef<HTMLDivElement | null>(null);
@@ -165,6 +173,34 @@ export function PresenterBar({
                     {danmakuCount}
                   </span>
                 )}
+              </button>
+            )}
+
+            {onOpenGames && (
+              <button
+                type="button"
+                onClick={onOpenGames}
+                className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                  hasActiveBuzzer
+                    ? "bg-rose-600 text-white ring-2 ring-rose-300/70"
+                    : "border border-amber-400/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                }`}
+                title="隨機抽籤點人與全班即時搶答"
+              >
+                <Dices className="h-3.5 w-3.5" />
+                {hasActiveBuzzer ? "搶答進行中" : "抽籤／搶答"}
+              </button>
+            )}
+
+            {onOpenLeaderboard && (
+              <button
+                type="button"
+                onClick={onOpenLeaderboard}
+                className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-100 transition hover:bg-white/15"
+                title="查看即時積分排行榜與手動加分"
+              >
+                <Trophy className="h-3.5 w-3.5 text-amber-300" />
+                排行榜
               </button>
             )}
 

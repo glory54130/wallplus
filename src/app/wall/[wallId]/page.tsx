@@ -10,6 +10,7 @@ import {
   QrCode,
   Search,
   Sparkles,
+  Trophy,
   Users,
   X,
 } from "lucide-react";
@@ -25,6 +26,12 @@ import { StudentActivityPopup } from "@/components/live/StudentActivityPopup";
 import { DanmakuOverlay } from "@/components/live/DanmakuOverlay";
 import { DanmakuBar } from "@/components/live/DanmakuBar";
 import { DanmakuDrawerModal } from "@/components/live/DanmakuDrawerModal";
+import {
+  LeaderboardModal,
+  rankParticipants,
+} from "@/components/live/LeaderboardModal";
+import { ClassroomGamesModal } from "@/components/live/ClassroomGamesModal";
+import { StudentBuzzerPopup } from "@/components/live/StudentBuzzerPopup";
 import { useAuth } from "@/lib/auth-context";
 import { getWallService } from "@/lib/data/wall-service";
 import { getWallTheme, isLightTheme } from "@/lib/utils";
@@ -67,6 +74,8 @@ export default function WallBoardPage() {
   const [showLiveStudio, setShowLiveStudio] = useState(false);
   const [showDanmakuDrawer, setShowDanmakuDrawer] = useState(false);
   const [showDanmakuOverlay, setShowDanmakuOverlay] = useState(true);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [showGamesModal, setShowGamesModal] = useState(false);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
 
   // Add Section modal
@@ -167,8 +176,18 @@ export default function WallBoardPage() {
       isAnonymous,
       text,
       color,
+      awardPoints: !isInstructor,
     });
   };
+
+  const rankedParticipants = useMemo(
+    () => rankParticipants(participants),
+    [participants]
+  );
+  const myRankEntry = useMemo(
+    () => (user && !isInstructor ? rankedParticipants.find((p) => p.uid === user.uid) || null : null),
+    [rankedParticipants, user, isInstructor]
+  );
 
   const activeLiveActivity = useMemo(() => {
     if (wall?.activeActivityId) {
@@ -525,7 +544,26 @@ export default function WallBoardPage() {
           hasActiveActivity={Boolean(activeLiveActivity)}
           onOpenDanmakuDrawer={() => setShowDanmakuDrawer(true)}
           danmakuCount={danmaku.length}
+          onOpenGames={() => setShowGamesModal(true)}
+          hasActiveBuzzer={Boolean(wall.buzzer && wall.buzzer.status !== "closed")}
+          onOpenLeaderboard={() => setShowLeaderboard(true)}
         />
+      )}
+
+      {/* Active Lucky Draw Winner Celebration Banner */}
+      {wall.activeDraw && (
+        <div className="border-b border-amber-300/40 bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 px-4 py-2 text-center text-xs font-extrabold text-white shadow-md sm:text-sm">
+          🎲 第 {wall.activeDraw.round} 輪抽籤結果：恭喜「{wall.activeDraw.winnerName}」被抽中！
+          {isInstructor && (
+            <button
+              type="button"
+              onClick={() => svc.updateWall(wall.id, { activeDraw: null })}
+              className="ml-3 rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] hover:bg-white/30"
+            >
+              關閉公告
+            </button>
+          )}
+        </div>
       )}
 
       {/* Flying Danmaku & Pinned Question Spotlight Overlay */}
@@ -592,14 +630,38 @@ export default function WallBoardPage() {
           </div>
 
           <div
-            className={`flex items-center gap-2 text-xs font-medium ${
+            className={`flex flex-wrap items-center gap-2 text-xs font-medium ${
               light ? "text-slate-600" : "text-white/80"
             }`}
           >
-            <span className="inline-flex items-center gap-1 rounded-full bg-black/20 px-2 py-0.5 text-[11px] backdrop-blur-sm">
-              <Users className="h-3 w-3" />
-              {participants.length} 人
-            </span>
+            <button
+              type="button"
+              onClick={() => setShowLeaderboard(true)}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold backdrop-blur-sm transition hover:brightness-110 ${
+                light
+                  ? "bg-white/80 text-slate-800 shadow-sm ring-1 ring-slate-200"
+                  : "bg-black/30 text-white ring-1 ring-white/15"
+              }`}
+              title="點擊查看全班即時排行榜"
+            >
+              <Users className="h-3 w-3 text-sky-400" />
+              <span>全部參與者 {participants.length} 人</span>
+            </button>
+
+            {myRankEntry && (
+              <button
+                type="button"
+                onClick={() => setShowLeaderboard(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 px-3 py-0.5 text-[11px] font-extrabold text-white shadow transition hover:brightness-110"
+                title="每貼文 +10 分、每彈幕 +10 分，點擊查看排行榜"
+              >
+                <Trophy className="h-3 w-3" />
+                <span>
+                  {myRankEntry.totalScore} 分 · 第 {myRankEntry.rank} 名
+                </span>
+              </button>
+            )}
+
             {!user && (
               <button
                 type="button"
@@ -762,7 +824,43 @@ export default function WallBoardPage() {
           sections={sections}
           posts={posts}
           activities={activities}
+          participants={participants}
           participantCount={participants.length}
+        />
+      )}
+
+      {/* Real-Time Leaderboard Modal */}
+      <LeaderboardModal
+        open={showLeaderboard}
+        onClose={() => setShowLeaderboard(false)}
+        participants={participants}
+        currentUid={user?.uid}
+        isInstructor={isInstructor}
+        onAwardBonus={(uid, delta) => svc.awardBonusPoints(wall.id, uid, delta)}
+      />
+
+      {/* Instructor Lucky Draw & Fastest Buzzer Studio */}
+      {isInstructor && (
+        <ClassroomGamesModal
+          open={showGamesModal}
+          onClose={() => setShowGamesModal(false)}
+          wall={wall}
+          participants={participants}
+          onUpdateWall={(patch) => svc.updateWall(wall.id, patch)}
+          onAwardBonus={(uid, delta) => svc.awardBonusPoints(wall.id, uid, delta)}
+        />
+      )}
+
+      {/* Student Auto-Pop Fastest Buzzer */}
+      {!isInstructor && wall.buzzer && wall.buzzer.status !== "closed" && (
+        <StudentBuzzerPopup
+          buzzer={wall.buzzer}
+          currentUid={user?.uid}
+          onNeedJoin={() => setShowJoinModal(true)}
+          onClaim={async () => {
+            if (!user || !wall.buzzer) return;
+            await svc.claimBuzzer(wall.id, wall.buzzer.id, user.uid, user.displayName);
+          }}
         />
       )}
 

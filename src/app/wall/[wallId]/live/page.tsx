@@ -11,12 +11,14 @@ import {
   MessageSquare,
   QrCode,
   Sparkles,
+  Trophy,
   Users,
   Zap,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { getWallService } from "@/lib/data/wall-service";
 import { extractWordCloud, LIVE_ACTIVITY_META } from "@/lib/live-analytics";
+import { rankParticipants } from "@/components/live/LeaderboardModal";
 import type {
   DanmakuMessage,
   LiveActivity,
@@ -41,7 +43,7 @@ export default function LiveProjectionPage() {
   const [responses, setResponses] = useState<LiveActivityResponse[]>([]);
   const [danmaku, setDanmaku] = useState<DanmakuMessage[]>([]);
 
-  const [mode, setMode] = useState<"auto" | "cloud" | "feed">("auto");
+  const [mode, setMode] = useState<"auto" | "cloud" | "feed" | "leaderboard">("auto");
   const [showBullets, setShowBullets] = useState(true);
   const [showQr, setShowQr] = useState(false);
 
@@ -80,6 +82,8 @@ export default function LiveProjectionPage() {
     () => extractWordCloud(danmaku.map((m) => m.text), 55),
     [danmaku]
   );
+
+  const ranked = useMemo(() => rankParticipants(participants), [participants]);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const shareUrl = `${origin}/wall/${wallId}`;
@@ -173,6 +177,16 @@ export default function LiveProjectionPage() {
               <MessageSquare className="h-3.5 w-3.5" />
               提問牆
             </button>
+            <button
+              type="button"
+              onClick={() => setMode("leaderboard")}
+              className={`flex items-center gap-1 rounded-lg px-3 py-1.5 transition ${
+                mode === "leaderboard" ? "bg-amber-500 text-slate-950" : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              排行榜
+            </button>
           </div>
 
           <button
@@ -201,7 +215,90 @@ export default function LiveProjectionPage() {
 
       {/* Main Stage */}
       <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center p-6">
-        {showActivityStage && activeActivity ? (
+        {/* Live Buzzer / Lucky Draw Big-Screen Spotlight */}
+        {wall.buzzer && wall.buzzer.status !== "closed" && (
+          <div className="mb-5 rounded-3xl border-2 border-rose-400/70 bg-gradient-to-r from-rose-600/90 via-orange-600/90 to-amber-500/90 p-5 text-center shadow-2xl">
+            {wall.buzzer.status === "open" ? (
+              <>
+                <p className="text-sm font-extrabold tracking-widest uppercase text-amber-100">
+                  ⚡ 全班即時搶答開放中！
+                </p>
+                <p className="mt-1 text-3xl font-black text-white">
+                  {wall.buzzer.prompt || "誰來搶答這題？"}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-extrabold text-amber-100">
+                  🎉 搶答成功！
+                  {typeof wall.buzzer.elapsedMs === "number"
+                    ? `（${(wall.buzzer.elapsedMs / 1000).toFixed(2)} 秒）`
+                    : ""}
+                </p>
+                <p className="mt-1 text-4xl font-black text-white">
+                  ⚡ {wall.buzzer.winnerName}
+                </p>
+              </>
+            )}
+          </div>
+        )}
+
+        {wall.activeDraw && (
+          <div className="mb-5 rounded-3xl border-2 border-amber-300/70 bg-gradient-to-r from-indigo-600/90 via-violet-600/90 to-fuchsia-600/90 p-5 text-center shadow-2xl">
+            <p className="text-sm font-extrabold text-amber-200">
+              🎲 第 {wall.activeDraw.round} 輪幸運抽籤結果
+            </p>
+            <p className="mt-1 text-4xl font-black text-white">
+              恭喜「{wall.activeDraw.winnerName}」！
+            </p>
+          </div>
+        )}
+
+        {mode === "leaderboard" ? (
+          <div className="space-y-4 rounded-3xl border border-white/15 bg-slate-900/75 p-6 shadow-2xl backdrop-blur-md">
+            <div className="flex items-center justify-between">
+              <h2 className="flex items-center gap-2 text-2xl font-black text-amber-300">
+                <Trophy className="h-7 w-7" />
+                課堂即時積分排行榜（共 {ranked.length} 人）
+              </h2>
+              <span className="text-xs font-semibold text-slate-300">
+                每貼文 +10 分 · 每彈幕 +10 分
+              </span>
+            </div>
+            {ranked.length === 0 ? (
+              <p className="py-16 text-center text-slate-400">尚無學員加入</p>
+            ) : (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {ranked.slice(0, 16).map((p) => (
+                  <div
+                    key={p.uid}
+                    className={`flex items-center justify-between rounded-2xl border px-4 py-3 ${
+                      p.rank <= 3
+                        ? "border-amber-400/50 bg-amber-500/15"
+                        : "border-white/10 bg-white/5"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="w-9 text-center text-xl font-black">
+                        {p.rank === 1 ? "🥇" : p.rank === 2 ? "🥈" : p.rank === 3 ? "🥉" : `#${p.rank}`}
+                      </span>
+                      <div>
+                        <p className="text-base font-extrabold text-white">{p.nickname}</p>
+                        <p className="text-xs text-slate-300">
+                          貼文 {p.postCount || 0} · 彈幕 {p.danmakuCount || 0}
+                          {(p.bonusPoints || 0) > 0 ? ` · 加分 +${p.bonusPoints}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="rounded-xl bg-amber-400 px-3 py-1 text-lg font-black text-slate-950">
+                      {p.totalScore} 分
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : showActivityStage && activeActivity ? (
           <div className="space-y-5 rounded-3xl border border-white/15 bg-slate-900/75 p-6 shadow-2xl backdrop-blur-md">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>

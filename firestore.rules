@@ -38,6 +38,8 @@ rules_version = '2';
 //   - activeActivityId: string | null (optional, <= 120 chars)
 //   - shortUrl: string | null (optional, <= 300 chars, '' or http(s):// URL)
 //   - postSortOrder: string (optional, 'newest' | 'oldest')
+//   - buzzer: map | null (optional, bounded Fastest Buzzer state)
+//   - activeDraw: map | null (optional, bounded Lucky Draw state)
 //   - createdAt: number (required, > 0, immutable)
 //   - updatedAt: number (required, > 0)
 //
@@ -88,6 +90,10 @@ rules_version = '2';
 //   - nickname: string (required, 1..60 chars)
 //   - joinedAt: number (required, > 0)
 //   - lastActiveAt: number (required, > 0)
+//   - score: int (optional, 0..100000; student +0..10 per update)
+//   - postCount: int (optional, 0..100000; student +0..1 per update)
+//   - danmakuCount: int (optional, 0..100000; student +0..1 per update)
+//   - bonusPoints: int (optional, 0..100000; instructor-only modification)
 //
 // Collection: walls/{wallId}/takeaways/{docId}  (docId in ['draft', 'published'])
 //   - wallId: string (required, == wallId)
@@ -259,12 +265,68 @@ service cloud.firestore {
     // Domain Validators (Called in BOTH create and update rules)
     // ========================================================================
 
+    function isValidActiveDraw(draw) {
+      let allowed = ['winnerUid', 'winnerName', 'drawnAt', 'round'];
+      return draw is map &&
+             draw.keys().hasOnly(allowed) &&
+             draw.keys().hasAll(allowed) &&
+             draw.winnerUid is string && draw.winnerUid.size() > 0 && draw.winnerUid.size() <= 128 &&
+             draw.winnerName is string && draw.winnerName.size() >= 1 && draw.winnerName.size() <= 40 &&
+             draw.drawnAt is number && draw.drawnAt > 0 &&
+             draw.round is int && draw.round >= 1;
+    }
+
+    function isValidBuzzer(buzzer) {
+      let allowed = [
+        'id', 'status', 'prompt', 'startedAt',
+        'winnerUid', 'winnerName', 'claimedAt', 'elapsedMs'
+      ];
+      let required = ['id', 'status', 'startedAt'];
+      return buzzer is map &&
+             buzzer.keys().hasOnly(allowed) &&
+             buzzer.keys().hasAll(required) &&
+             buzzer.id is string && buzzer.id.size() > 0 && buzzer.id.size() <= 80 &&
+             buzzer.status in ['open', 'claimed', 'closed'] &&
+             (!('prompt' in buzzer) || buzzer.prompt == null ||
+              (buzzer.prompt is string && buzzer.prompt.size() <= 200)) &&
+             buzzer.startedAt is number && buzzer.startedAt > 0 &&
+             (!('winnerUid' in buzzer) || buzzer.winnerUid == null ||
+              (buzzer.winnerUid is string && buzzer.winnerUid.size() <= 128)) &&
+             (!('winnerName' in buzzer) || buzzer.winnerName == null ||
+              (buzzer.winnerName is string && buzzer.winnerName.size() <= 40)) &&
+             (!('claimedAt' in buzzer) || buzzer.claimedAt == null ||
+              (buzzer.claimedAt is number && buzzer.claimedAt > 0)) &&
+             (!('elapsedMs' in buzzer) || buzzer.elapsedMs == null ||
+              (buzzer.elapsedMs is number && buzzer.elapsedMs >= 0));
+    }
+
+    function isValidStudentBuzzerClaim() {
+      return isAuthenticated() &&
+             resource.data.status == 'active' &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['buzzer', 'updatedAt']) &&
+             'buzzer' in resource.data &&
+             resource.data.buzzer is map &&
+             resource.data.buzzer.status == 'open' &&
+             'buzzer' in request.resource.data &&
+             request.resource.data.buzzer is map &&
+             request.resource.data.buzzer.status == 'claimed' &&
+             request.resource.data.buzzer.id == resource.data.buzzer.id &&
+             request.resource.data.buzzer.startedAt == resource.data.buzzer.startedAt &&
+             (!('prompt' in resource.data.buzzer)
+               ? (!('prompt' in request.resource.data.buzzer) ||
+                  request.resource.data.buzzer.prompt == null ||
+                  request.resource.data.buzzer.prompt == '')
+               : ('prompt' in request.resource.data.buzzer &&
+                  request.resource.data.buzzer.prompt == resource.data.buzzer.prompt)) &&
+             request.resource.data.buzzer.winnerUid == request.auth.uid;
+    }
+
     function isValidWall(data) {
       let allowed = [
         'title', 'description', 'status', 'themeId', 'ownerEmail',
         'takeawayStatus', 'autoLockPrevious', 'createdAt', 'updatedAt',
         'danmakuEnabled', 'danmakuAnonymous', 'activeActivityId', 'shortUrl',
-        'postSortOrder'
+        'postSortOrder', 'buzzer', 'activeDraw'
       ];
       let required = [
         'title', 'description', 'status', 'themeId', 'ownerEmail',
@@ -291,7 +353,9 @@ service cloud.firestore {
               (data.shortUrl is string &&
                data.shortUrl.size() <= 300 &&
                (data.shortUrl == '' || data.shortUrl.matches('^https?://.*')))) &&
-             (!('postSortOrder' in data) || data.postSortOrder in ['newest', 'oldest']);
+             (!('postSortOrder' in data) || data.postSortOrder in ['newest', 'oldest']) &&
+             (!('buzzer' in data) || data.buzzer == null || isValidBuzzer(data.buzzer)) &&
+             (!('activeDraw' in data) || data.activeDraw == null || isValidActiveDraw(data.activeDraw));
     }
 
     function isValidSection(data, wallId) {
@@ -436,12 +500,42 @@ service cloud.firestore {
     }
 
     function isValidParticipant(data) {
-      let allowed = ['nickname', 'joinedAt', 'lastActiveAt'];
+      let allowed = [
+        'nickname', 'joinedAt', 'lastActiveAt',
+        'score', 'postCount', 'danmakuCount', 'bonusPoints'
+      ];
+      let required = ['nickname', 'joinedAt', 'lastActiveAt'];
       return hasOnlyAllowedFields(allowed) &&
-             hasRequiredFields(allowed) &&
+             hasRequiredFields(required) &&
              data.nickname is string && data.nickname.size() > 0 && data.nickname.size() <= 60 &&
              data.joinedAt is number && data.joinedAt > 0 &&
-             data.lastActiveAt is number && data.lastActiveAt > 0;
+             data.lastActiveAt is number && data.lastActiveAt > 0 &&
+             (!('score' in data) || (data.score is int && data.score >= 0 && data.score <= 100000)) &&
+             (!('postCount' in data) || (data.postCount is int && data.postCount >= 0 && data.postCount <= 100000)) &&
+             (!('danmakuCount' in data) || (data.danmakuCount is int && data.danmakuCount >= 0 && data.danmakuCount <= 100000)) &&
+             (!('bonusPoints' in data) || (data.bonusPoints is int && data.bonusPoints >= 0 && data.bonusPoints <= 100000));
+    }
+
+    function isValidStudentParticipantCreate(data) {
+      return (!('bonusPoints' in data) || data.bonusPoints == 0) &&
+             (!('score' in data) || data.score == 0) &&
+             (!('postCount' in data) || data.postCount == 0) &&
+             (!('danmakuCount' in data) || data.danmakuCount == 0);
+    }
+
+    function isValidStudentParticipantUpdate(newData, oldData) {
+      let oldBonus = oldData.get('bonusPoints', 0);
+      let newBonus = newData.get('bonusPoints', 0);
+      let oldScore = oldData.get('score', 0);
+      let newScore = newData.get('score', 0);
+      let oldPosts = oldData.get('postCount', 0);
+      let newPosts = newData.get('postCount', 0);
+      let oldDanmaku = oldData.get('danmakuCount', 0);
+      let newDanmaku = newData.get('danmakuCount', 0);
+      return newBonus == oldBonus &&
+             newScore >= oldScore && newScore <= oldScore + 10 &&
+             newPosts >= oldPosts && newPosts <= oldPosts + 1 &&
+             newDanmaku >= oldDanmaku && newDanmaku <= oldDanmaku + 1;
     }
 
     function isValidTakeawayStats(stats) {
@@ -578,9 +672,11 @@ service cloud.firestore {
       allow create: if isInstructor() &&
                        isValidWall(request.resource.data);
 
-      allow update: if isInstructor() &&
-                       isValidWall(request.resource.data) &&
-                       areImmutableFieldsUnchanged(['createdAt', 'ownerEmail']);
+      allow update: if isValidWall(request.resource.data) && (
+                         (isInstructor() &&
+                          areImmutableFieldsUnchanged(['createdAt', 'ownerEmail'])) ||
+                         isValidStudentBuzzerClaim()
+                       );
 
       allow delete: if isInstructor();
 
@@ -716,12 +812,18 @@ service cloud.firestore {
       match /participants/{uid} {
         allow read: if true;
 
-        allow create: if isOwner(uid) &&
-                         exists(/databases/$(database)/documents/walls/$(wallId)) &&
-                         isValidParticipant(request.resource.data);
+        allow create: if exists(/databases/$(database)/documents/walls/$(wallId)) &&
+                         isValidParticipant(request.resource.data) && (
+                           isInstructor() ||
+                           (isOwner(uid) &&
+                            isValidStudentParticipantCreate(request.resource.data))
+                         );
 
-        allow update: if isOwner(uid) &&
-                         isValidParticipant(request.resource.data);
+        allow update: if isValidParticipant(request.resource.data) && (
+                           isInstructor() ||
+                           (isOwner(uid) &&
+                            isValidStudentParticipantUpdate(request.resource.data, resource.data))
+                         );
 
         allow delete: if isInstructor();
       }

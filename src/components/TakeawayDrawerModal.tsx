@@ -8,6 +8,7 @@ import {
   Edit3,
   Eye,
   ExternalLink,
+  FileSpreadsheet,
   GraduationCap,
   Loader2,
   Lock,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import type {
   LiveActivity,
+  Participant,
   Post,
   Section,
   TakeawayDoc,
@@ -26,6 +28,7 @@ import type {
 } from "@/types/wallplus";
 import { getWallService } from "@/lib/data/wall-service";
 import { downloadTextFile } from "@/lib/utils";
+import { exportInstructorExcelReport } from "@/lib/excel-export";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 
 interface TakeawayDrawerModalProps {
@@ -35,6 +38,7 @@ interface TakeawayDrawerModalProps {
   sections: Section[];
   posts: Post[];
   activities?: LiveActivity[];
+  participants?: Participant[];
   participantCount: number;
 }
 
@@ -45,6 +49,7 @@ export function TakeawayDrawerModal({
   sections,
   posts,
   activities = [],
+  participants = [],
   participantCount,
 }: TakeawayDrawerModalProps) {
   const svc = getWallService();
@@ -57,6 +62,7 @@ export function TakeawayDrawerModal({
   const [modelName, setModelName] = useState("");
   const [tab, setTab] = useState<"preview" | "edit" | "instructor">("preview");
   const [generating, setGenerating] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState("");
   const [justPublished, setJustPublished] = useState(false);
@@ -82,6 +88,39 @@ export function TakeawayDrawerModal({
   }, [open, svc, wall.id, hasDraft]);
 
   if (!open) return null;
+
+  const handleExportExcel = async () => {
+    if (exportingExcel) return;
+    setExportingExcel(true);
+    setError("");
+    try {
+      const postIds = posts.map((p) => p.id);
+      const activityIds = activities.map((a) => a.id);
+      const [commentsByPost, activityResponsesById, danmakuMessages] =
+        await Promise.all([
+          svc.getAllCommentsForWall(wall.id, postIds),
+          svc.getAllActivityResponsesForWall(wall.id, activityIds),
+          svc.getAllDanmakuForWall(wall.id),
+        ]);
+
+      exportInstructorExcelReport({
+        wall,
+        sections,
+        posts,
+        commentsByPost,
+        participants,
+        activities,
+        activityResponsesById,
+        danmakuMessages,
+        aiStudentMarkdown: markdown,
+        aiInstructorMarkdown: instructorMarkdown,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "匯出 Excel 失敗");
+    } finally {
+      setExportingExcel(false);
+    }
+  };
 
   const handleGenerate = async (lockWallFirst = true) => {
     setError("");
@@ -297,14 +336,32 @@ export function TakeawayDrawerModal({
                 </p>
               )}
 
-              <button
-                type="button"
-                onClick={() => handleGenerate(true)}
-                className="mt-6 inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 via-orange-500 to-amber-500 px-6 py-3.5 text-sm font-extrabold text-white shadow-lg transition hover:brightness-110"
-              >
-                <GraduationCap className="h-5 w-5" />
-                執行「下課」並生成全融合 AI Takeaway
-              </button>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => handleGenerate(true)}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 via-orange-500 to-amber-500 px-6 py-3.5 text-sm font-extrabold text-white shadow-lg transition hover:brightness-110"
+                >
+                  <GraduationCap className="h-5 w-5" />
+                  執行「下課」並生成講師全班 AI 總結
+                </button>
+                <button
+                  type="button"
+                  disabled={exportingExcel}
+                  onClick={handleExportExcel}
+                  className="inline-flex items-center gap-2 rounded-2xl border border-emerald-300 bg-emerald-50 px-5 py-3.5 text-sm font-extrabold text-emerald-800 shadow-sm transition hover:bg-emerald-100 disabled:opacity-50"
+                >
+                  {exportingExcel ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <FileSpreadsheet className="h-4 w-4" />
+                  )}
+                  直接匯出全班 Excel 報表（.xlsx）
+                </button>
+              </div>
+              <p className="mt-3 text-xs text-slate-500">
+                💡 學員版 Takeaway 僅呈現「個人得分、排名與個人互動紀錄」；想看他人檔案可隨時回互動牆下載。完整全班數據與 Excel 報表僅講師專屬。
+              </p>
             </div>
           ) : generating ? (
             <div className="flex flex-col items-center justify-center py-20 text-center">
@@ -496,13 +553,26 @@ export function TakeawayDrawerModal({
         {/* Footer */}
         {hasDraft && !generating && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={exportingExcel}
+                onClick={handleExportExcel}
+                className="flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-extrabold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+              >
+                {exportingExcel ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                )}
+                匯出全班 Excel（.xlsx）
+              </button>
               <button
                 type="button"
                 onClick={() =>
                   downloadTextFile(
-                    `${wall.title}-Takeaway.md`,
-                    includeInstructorInsights && instructorMarkdown
+                    `${wall.title}-講師全班總結.md`,
+                    instructorMarkdown
                       ? `${markdown}\n\n---\n\n${instructorMarkdown}`
                       : markdown
                   )
@@ -512,18 +582,6 @@ export function TakeawayDrawerModal({
                 <Download className="h-3.5 w-3.5" />
                 下載 Markdown
               </button>
-
-              {instructorMarkdown && (
-                <label className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={includeInstructorInsights}
-                    onChange={(e) => setIncludeInstructorInsights(e.target.checked)}
-                    className="h-3.5 w-3.5 accent-indigo-600"
-                  />
-                  公開講師教學建議
-                </label>
-              )}
             </div>
 
             <div className="flex items-center gap-2">

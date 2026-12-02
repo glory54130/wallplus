@@ -83,6 +83,8 @@ export interface WallAdapter {
         | "activeActivityId"
         | "shortUrl"
         | "postSortOrder"
+        | "buzzer"
+        | "activeDraw"
       >
     >
   ): Promise<void>;
@@ -140,9 +142,18 @@ export interface WallAdapter {
     optionIds: string[]
   ): Promise<void>;
 
-  // Participants
+  // Participants & Scoring
   subscribeParticipants(wallId: string, cb: (participants: Participant[]) => void): Unsubscribe;
   registerParticipant(wallId: string, uid: string, nickname: string): Promise<void>;
+  awardBonusPoints(wallId: string, uid: string, deltaPoints: number): Promise<void>;
+
+  // Atomic Fastest-Finger Buzzer Claim
+  claimBuzzer(
+    wallId: string,
+    buzzerId: string,
+    uid: string,
+    nickname: string
+  ): Promise<{ won: boolean; winnerName?: string; elapsedMs?: number }>;
 
   // Media Upload
   uploadMedia(
@@ -213,6 +224,7 @@ export interface WallAdapter {
       isAnonymous: boolean;
       text: string;
       color: string;
+      awardPoints?: boolean;
     }
   ): Promise<DanmakuMessage>;
   updateDanmaku(
