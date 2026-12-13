@@ -766,6 +766,7 @@ export const localAdapter: WallAdapter = {
       authorName: input.authorName,
       authorRole: input.authorRole,
       text: input.text,
+      attachment: input.attachment,
       createdAt: Date.now(),
     };
     const nextComments = [...(s.comments[key] || []), comment];

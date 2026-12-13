@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Cloud,
   MessageSquare,
+  PictureInPicture2,
   Pin,
   Trash2,
   X,
@@ -27,6 +28,9 @@ interface DanmakuDrawerModalProps {
   onTogglePin: (msg: DanmakuMessage) => void;
   onToggleAnswered: (msg: DanmakuMessage) => void;
   onDelete: (msgId: string) => void;
+  onToggleFloatingDanmaku?: () => void;
+  isFloatingDanmakuOpen?: boolean;
+  floatingDanmakuError?: string;
 }
 
 export function DanmakuDrawerModal({
@@ -43,6 +47,9 @@ export function DanmakuDrawerModal({
   onTogglePin,
   onToggleAnswered,
   onDelete,
+  onToggleFloatingDanmaku,
+  isFloatingDanmakuOpen = false,
+  floatingDanmakuError = "",
 }: DanmakuDrawerModalProps) {
   const [tab, setTab] = useState<"list" | "cloud">("list");
 
@@ -143,6 +150,37 @@ export function DanmakuDrawerModal({
             )}
           </div>
         </div>
+
+        {/* Always-on-Top Floating Danmaku Bar Banner (works over PowerPoint!) */}
+        {onToggleFloatingDanmaku && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cyan-200/70 bg-cyan-50/80 px-5 py-2.5 text-xs">
+            <div className="min-w-0 flex-1 text-cyan-950">
+              <p className="font-bold">
+                播放 PowerPoint／簡報時也要看彈幕？開啟「系統置頂浮動彈幕窗」
+              </p>
+              <p className="text-[11px] text-cyan-800">
+                可自由拖曳到簡報上方或下方邊緣，即使 Wallplus 在背景也能保持最上層即時顯示（建議使用桌面版 Chrome / Edge）
+              </p>
+              {floatingDanmakuError && (
+                <p className="mt-1 font-semibold text-rose-600">
+                  {floatingDanmakuError}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onToggleFloatingDanmaku}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold shadow-sm transition ${
+                isFloatingDanmakuOpen
+                  ? "bg-emerald-600 text-white hover:bg-emerald-500"
+                  : "bg-cyan-600 text-white hover:bg-cyan-500"
+              }`}
+            >
+              <PictureInPicture2 className="h-3.5 w-3.5" />
+              {isFloatingDanmakuOpen ? "關閉置頂彈幕窗" : "開啟置頂彈幕窗"}
+            </button>
+          </div>
+        )}
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5">

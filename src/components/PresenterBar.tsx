@@ -15,6 +15,7 @@ import {
   Lock,
   MessageSquare,
   Palette,
+  PictureInPicture2,
   Plus,
   QrCode,
   Trophy,
@@ -50,6 +51,8 @@ interface PresenterBarProps {
   hasActiveActivity?: boolean;
   onOpenDanmakuDrawer?: () => void;
   danmakuCount?: number;
+  onToggleFloatingDanmaku?: () => void;
+  isFloatingDanmakuOpen?: boolean;
   onOpenGames?: () => void;
   hasActiveBuzzer?: boolean;
   onOpenLeaderboard?: () => void;
@@ -75,6 +78,8 @@ export function PresenterBar({
   hasActiveActivity = false,
   onOpenDanmakuDrawer,
   danmakuCount = 0,
+  onToggleFloatingDanmaku,
+  isFloatingDanmakuOpen = false,
   onOpenGames,
   hasActiveBuzzer = false,
   onOpenLeaderboard,
@@ -173,6 +178,22 @@ export function PresenterBar({
                     {danmakuCount}
                   </span>
                 )}
+              </button>
+            )}
+
+            {onToggleFloatingDanmaku && (
+              <button
+                type="button"
+                onClick={onToggleFloatingDanmaku}
+                className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                  isFloatingDanmakuOpen
+                    ? "bg-emerald-600 text-white ring-2 ring-emerald-300/60"
+                    : "border border-cyan-400/35 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25"
+                }`}
+                title="開啟系統最上層浮動彈幕窗（播放 PowerPoint 簡報時也能即時看到彈幕）"
+              >
+                <PictureInPicture2 className="h-3.5 w-3.5" />
+                {isFloatingDanmakuOpen ? "彈幕置頂中" : "置頂彈幕窗"}
               </button>
             )}
 

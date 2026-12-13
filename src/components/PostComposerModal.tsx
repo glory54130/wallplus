@@ -2,12 +2,17 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import {
+  Brush,
+  Camera,
   Check,
-  ExternalLink,
   Loader2,
-  Paperclip,
+  MapPin,
+  Mic,
+  Monitor,
+  Sparkles,
   Trash2,
   Upload,
+  Video,
   X,
 } from "lucide-react";
 import {
@@ -20,25 +25,22 @@ import {
   type PostAttachment,
   type Section,
 } from "@/types/wallplus";
+import { formatFileSize } from "@/lib/utils";
 import {
-  extractGoogleDriveFileId,
-  extractYouTubeId,
-  formatFileSize,
-  isLikelyGifUrl,
-  isLikelyImageUrl,
-  normalizeUrl,
-} from "@/lib/utils";
+  ACCEPTED_FORMATS_SUMMARY,
+  detectAttachmentTypeForFile,
+  extractFirstUrlFromText,
+  extractLocationFromInput,
+  getAttachmentTypeLabel,
+  resolveSmartInputToAttachment,
+} from "@/lib/smart-attachment";
 import { getWallService } from "@/lib/data/wall-service";
-import { AttachmentPicker } from "./AttachmentPicker";
 import { CameraCapture } from "./attachments/CameraCapture";
 import { VideoRecorder } from "./attachments/VideoRecorder";
 import { AudioRecorder } from "./attachments/AudioRecorder";
 import { ScreenRecorder } from "./attachments/ScreenRecorder";
 import { DrawingCanvas } from "./attachments/DrawingCanvas";
-import { PollBuilder } from "./attachments/PollBuilder";
-import { AlbumUploader } from "./attachments/AlbumUploader";
 import { LocationPicker } from "./attachments/LocationPicker";
-import { WallplusPicker } from "./attachments/WallplusPicker";
 import {
   MediaSearchPanel,
   type MediaSearchKind,
@@ -57,31 +59,15 @@ interface PostComposerModalProps {
   onClose: () => void;
 }
 
-type ToolView = "none" | "picker" | AttachmentType;
-
-const URL_TOOL_CONFIG: Record<
-  "link" | "gdrive",
-  {
-    title: string;
-    placeholder: string;
-    helperLabel?: string;
-    helperUrl?: string;
-    note?: string;
-  }
-> = {
-  link: {
-    title: "貼上網頁連結",
-    placeholder: "https://example.com/article",
-    note: "系統會自動抓取網頁標題與預覽縮圖",
-  },
-  gdrive: {
-    title: "嵌入 Google Drive 檔案（支援卡片內展開預覽）",
-    placeholder: "貼上 Google Drive / Docs / Slides / Sheets 共用連結",
-    helperLabel: "開啟我的 Google Drive",
-    helperUrl: "https://drive.google.com",
-    note: "請確認檔案權限設為「知道連結的任何人皆可檢視」，貼文卡片將支援一鍵展開預覽",
-  },
-};
+type ToolView =
+  | "none"
+  | "camera"
+  | "video"
+  | "audio"
+  | "screen"
+  | "draw"
+  | "location"
+  | "web_search";
 
 export function PostComposerModal({
   open,
@@ -108,15 +94,14 @@ export function PostComposerModal({
   );
   const [poll, setPoll] = useState<PollData | undefined>(editingPost?.poll);
   const [toolView, setToolView] = useState<ToolView>("none");
-  const [urlInput, setUrlInput] = useState("");
+  const [smartInput, setSmartInput] = useState("");
   const [quickSearchSeed, setQuickSearchSeed] = useState("");
   const [busyMessage, setBusyMessage] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [dismissedAutoUrl, setDismissedAutoUrl] = useState<string | null>(null);
 
-  const pasteUploadRef = useRef<((blob: Blob, fileName: string) => void) | null>(
-    null
-  );
+  const pasteUploadRef = useRef<((files: File[]) => void) | null>(null);
 
   // Support direct Ctrl+V / Cmd+V screenshot & image pasting anywhere in the composer
   useEffect(() => {
@@ -124,35 +109,34 @@ export function PostComposerModal({
     const handleWindowPaste = (e: ClipboardEvent) => {
       if (busyMessage) return;
       const items = e.clipboardData?.items;
-      let imageFile: File | null = null;
+      const imageFiles: File[] = [];
       if (items) {
         for (let i = 0; i < items.length; i += 1) {
           const item = items[i];
-          if (item.kind === "file" && item.type.startsWith("image/")) {
-            imageFile = item.getAsFile();
-            if (imageFile) break;
+          if (item.kind === "file") {
+            const f = item.getAsFile();
+            if (f) imageFiles.push(f);
           }
         }
       }
-      if (!imageFile && e.clipboardData?.files?.length) {
+      if (imageFiles.length === 0 && e.clipboardData?.files?.length) {
         for (let i = 0; i < e.clipboardData.files.length; i += 1) {
-          const f = e.clipboardData.files[i];
-          if (f.type.startsWith("image/")) {
-            imageFile = f;
-            break;
-          }
+          imageFiles.push(e.clipboardData.files[i]);
         }
       }
-      if (!imageFile) return;
+      if (imageFiles.length === 0) return;
 
       e.preventDefault();
-      const ext =
-        imageFile.type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
-      const fileName =
-        imageFile.name && imageFile.name !== "image.png"
-          ? imageFile.name
-          : `screenshot_${Date.now()}.${ext}`;
-      pasteUploadRef.current?.(imageFile, fileName);
+      const normalized = imageFiles.map((f) => {
+        if (f.type.startsWith("image/") && (!f.name || f.name === "image.png")) {
+          const ext = f.type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
+          return new File([f], `screenshot_${Date.now()}.${ext}`, {
+            type: f.type,
+          });
+        }
+        return f;
+      });
+      pasteUploadRef.current?.(normalized);
     };
 
     window.addEventListener("paste", handleWindowPaste);
@@ -175,7 +159,9 @@ export function PostComposerModal({
       return;
     }
     setErrorMsg("");
-    setBusyMessage(publishImmediately ? "正在上傳並發佈至牆面..." : "正在上傳檔案...");
+    setBusyMessage(
+      publishImmediately ? "正在上傳並發佈至牆面..." : "正在自動辨識並上傳檔案..."
+    );
     try {
       const uploaded = await svc.uploadMedia(wallId, authorUid, blob, fileName);
       const nextAttachment: PostAttachment = {
@@ -213,15 +199,56 @@ export function PostComposerModal({
     }
   };
 
-  pasteUploadRef.current = (blob, fileName) => {
-    void uploadBlobAsAttachment(blob, fileName, "upload");
+  /** Auto-detect single or multiple files: 2+ images -> album, video -> video, audio -> audio, else upload */
+  const handleFilesAutoUpload = async (files: File[]) => {
+    if (!files.length) return;
+    setErrorMsg("");
+
+    // Multiple images -> automatically create Album!
+    const imageFiles = files.filter((f) => f.type.startsWith("image/"));
+    if (files.length > 1 && imageFiles.length >= 2) {
+      const limited = imageFiles.slice(0, 12);
+      for (const f of limited) {
+        if (f.size > MAX_UPLOAD_BYTES) {
+          setErrorMsg(`檔案「${f.name}」超過 ${formatFileSize(MAX_UPLOAD_BYTES)} 上限。`);
+          return;
+        }
+      }
+      setBusyMessage(`正在上傳 ${limited.length} 張相簿圖片...`);
+      try {
+        const urls: string[] = [];
+        for (const f of limited) {
+          const uploaded = await svc.uploadMedia(wallId, authorUid, f, f.name);
+          urls.push(uploaded.url);
+        }
+        setAttachment({
+          type: "album",
+          urls,
+          title: `多圖相簿（${urls.length} 張圖片）`,
+        });
+        setToolView("none");
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : "相簿上傳失敗");
+      } finally {
+        setBusyMessage("");
+      }
+      return;
+    }
+
+    const file = files[0];
+    const detectedType = detectAttachmentTypeForFile(file);
+    await uploadBlobAsAttachment(file, file.name, detectedType);
+  };
+
+  pasteUploadRef.current = (files) => {
+    void handleFilesAutoUpload(files);
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const list = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = "";
-    if (!file) return;
-    await uploadBlobAsAttachment(file, file.name, "upload");
+    if (!list.length) return;
+    await handleFilesAutoUpload(list);
   };
 
   const handleDragOver = (e: React.DragEvent<HTMLFormElement>) => {
@@ -242,156 +269,91 @@ export function PostComposerModal({
     e.preventDefault();
     setIsDraggingFile(false);
     if (busyMessage) return;
-    const file = e.dataTransfer.files[0];
-    if (!file) return;
-    await uploadBlobAsAttachment(file, file.name, "upload");
+    await handleFilesAutoUpload(Array.from(e.dataTransfer.files));
   };
 
-  const handleAlbumConfirm = async (files: File[]) => {
+  const handleSmartDetect = async (raw: string, allowWebSearchFallback = true) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
     setErrorMsg("");
-    setBusyMessage(`正在上傳 ${files.length} 張相簿圖片...`);
+    setBusyMessage("正在自動判別連結與格式...");
     try {
-      const urls: string[] = [];
-      for (const f of files) {
-        const uploaded = await svc.uploadMedia(wallId, authorUid, f, f.name);
-        urls.push(uploaded.url);
+      const detected = await resolveSmartInputToAttachment(trimmed);
+      if (detected) {
+        setAttachment(detected);
+        setSmartInput("");
+        setDismissedAutoUrl(null);
+        setToolView("none");
+        return;
       }
-      setAttachment({
-        type: "album",
-        urls,
-        title: `相簿（${urls.length} 張圖片）`,
-      });
-      setToolView("none");
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "相簿上傳失敗");
+      if (allowWebSearchFallback) {
+        setQuickSearchSeed(trimmed);
+        setToolView("web_search");
+      }
     } finally {
       setBusyMessage("");
     }
   };
 
-  const resolveSmartUrl = async (
-    raw: string,
-    forcedType?: "link" | "gdrive"
-  ) => {
-    const normalized = normalizeUrl(raw);
-    if (!normalized) {
-      // Built-in Phase 2 in-app web search right inside Wallplus!
-      setQuickSearchSeed(raw.trim());
-      setToolView("web_search");
-      return;
+  const handleBodyPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (attachment || busyMessage) return;
+    const pastedText = e.clipboardData?.getData("text/plain")?.trim();
+    if (!pastedText) return;
+    const candidate =
+      extractLocationFromInput(pastedText)
+        ? pastedText
+        : extractFirstUrlFromText(pastedText);
+    if (candidate && candidate !== dismissedAutoUrl) {
+      void handleSmartDetect(candidate, false);
     }
-
-    setErrorMsg("");
-    const ytId = extractYouTubeId(normalized);
-    if (!forcedType && ytId) {
-      setAttachment({
-        type: "youtube",
-        url: normalized,
-        youtubeId: ytId,
-        thumbnailUrl: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
-        title: "YouTube 影片",
-      });
-      setToolView("none");
-      setUrlInput("");
-      return;
-    }
-
-    const driveId = extractGoogleDriveFileId(normalized);
-    if (forcedType === "gdrive" || (!forcedType && driveId)) {
-      setAttachment({
-        type: "gdrive",
-        url: normalized,
-        gdriveFileId: driveId || undefined,
-        title: "Google Drive 檔案",
-      });
-      setToolView("none");
-      setUrlInput("");
-      return;
-    }
-
-    if (!forcedType && isLikelyGifUrl(normalized)) {
-      setAttachment({
-        type: "gif",
-        url: normalized,
-        title: "GIF 動圖",
-      });
-      setToolView("none");
-      setUrlInput("");
-      return;
-    }
-
-    if (!forcedType && isLikelyImageUrl(normalized)) {
-      setAttachment({
-        type: "image_search",
-        url: normalized,
-        title: "網路圖片",
-      });
-      setToolView("none");
-      setUrlInput("");
-      return;
-    }
-
-    // Fetch link metadata via /api/link-preview
-    setBusyMessage("正在擷取網頁預覽資訊...");
-    try {
-      const res = await fetch("/api/link-preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: normalized }),
-      });
-      const meta = (await res.json()) as {
-        title?: string;
-        description?: string;
-        thumbnailUrl?: string;
-      };
-      setAttachment({
-        type: "link",
-        url: normalized,
-        title: meta.title || normalized,
-        description: meta.description,
-        thumbnailUrl: meta.thumbnailUrl,
-      });
-      setToolView("none");
-      setUrlInput("");
-    } catch {
-      setAttachment({
-        type: "link",
-        url: normalized,
-        title: normalized,
-      });
-      setToolView("none");
-      setUrlInput("");
-    } finally {
-      setBusyMessage("");
-    }
-  };
-
-  const handleSelectTool = (type: AttachmentType) => {
-    setErrorMsg("");
-    setUrlInput("");
-    setQuickSearchSeed("");
-    if (type === "upload") {
-      fileInputRef.current?.click();
-      return;
-    }
-    setToolView(type);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() && !body.trim() && !attachment && !poll) {
-      setErrorMsg("請至少輸入標題、內容，或附上一個多媒體／投票附件。");
+
+    let finalAttachment = attachment;
+    let finalBody = body.trim();
+
+    // Auto-detect if user typed a URL/location in smartInput OR directly in body without clicking detect
+    if (!finalAttachment) {
+      const pendingSmart = smartInput.trim();
+      const bodyCandidate =
+        extractLocationFromInput(finalBody)
+          ? finalBody
+          : extractFirstUrlFromText(finalBody);
+
+      const toDetect =
+        pendingSmart ||
+        (bodyCandidate && bodyCandidate !== dismissedAutoUrl ? bodyCandidate : "");
+
+      if (toDetect) {
+        setBusyMessage("正在自動判別連結與格式...");
+        const detected = await resolveSmartInputToAttachment(toDetect);
+        if (detected) {
+          finalAttachment = detected;
+          // If the body was ONLY the raw URL/coordinates, keep it clean (no duplicate raw URL text)
+          if (!pendingSmart && finalBody === toDetect) {
+            finalBody = "";
+          }
+        }
+      }
+    }
+
+    if (!title.trim() && !finalBody && !finalAttachment && !poll) {
+      setBusyMessage("");
+      setErrorMsg("請至少輸入標題、內容，或貼上連結／上傳檔案。");
       return;
     }
+
     setBusyMessage(editingPost ? "儲存修改中..." : "發佈貼文中...");
     try {
       if (editingPost) {
         await svc.updatePost(wallId, editingPost.id, {
           sectionId: targetSectionId,
           title: title.trim(),
-          body: body.trim(),
+          body: finalBody,
           color,
-          attachment,
+          attachment: finalAttachment,
           poll,
         });
       } else {
@@ -402,26 +364,21 @@ export function PostComposerModal({
           authorName,
           authorRole,
           title: title.trim(),
-          body: body.trim(),
+          body: finalBody,
           color,
-          attachment,
+          attachment: finalAttachment,
           poll,
         });
       }
       onClose();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "發佈失敗，請確認區段是否仍開放投稿");
+      setErrorMsg(
+        err instanceof Error ? err.message : "發佈失敗，請確認區段是否仍開放投稿"
+      );
     } finally {
       setBusyMessage("");
     }
   };
-
-  const isUrlTool = toolView === "link" || toolView === "gdrive";
-  const isMediaSearchTool =
-    toolView === "youtube" ||
-    toolView === "image_search" ||
-    toolView === "gif" ||
-    toolView === "web_search";
 
   if (toolView === "draw") {
     return (
@@ -429,7 +386,7 @@ export function PostComposerModal({
         busy={Boolean(busyMessage)}
         errorMsg={errorMsg}
         onSaved={(blob, name) => uploadBlobAsAttachment(blob, name, "draw")}
-        onCancel={() => setToolView("picker")}
+        onCancel={() => setToolView("none")}
       />
     );
   }
@@ -452,11 +409,12 @@ export function PostComposerModal({
             <div className="rounded-2xl border-2 border-dashed border-indigo-500 bg-white/95 px-6 py-4 text-center shadow-lg">
               <Upload className="mx-auto h-7 w-7 text-indigo-600" />
               <p className="mt-1.5 text-sm font-bold text-indigo-700">
-                放開滑鼠即可附加截圖或檔案
+                放開滑鼠即可自動辨識並上傳（多張圖片自動建立相簿）
               </p>
             </div>
           </div>
         )}
+
         {/* Fixed Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
           <div>
@@ -476,10 +434,11 @@ export function PostComposerModal({
           </button>
         </div>
 
-        {/* Hidden file input for "上傳" */}
+        {/* Hidden multi-file input (auto-detects image/album/video/audio/document) */}
         <input
           ref={fileInputRef}
           type="file"
+          multiple
           onChange={handleFileChange}
           className="hidden"
         />
@@ -503,7 +462,7 @@ export function PostComposerModal({
             </div>
           )}
 
-          {/* Title & Body */}
+          {/* Title & Body (Body also auto-detects pasted URLs / locations / Ctrl+V screenshots!) */}
           <input
             type="text"
             value={title}
@@ -517,12 +476,13 @@ export function PostComposerModal({
             rows={3}
             value={body}
             onChange={(e) => setBody(e.target.value)}
-            placeholder="寫下你的想法、問題或分享內容...（支援直接按 Ctrl+V 貼上截圖）"
+            onPaste={handleBodyPaste}
+            placeholder="寫下你的想法、貼上任意連結／YouTube／Google 地圖，或直接按 Ctrl+V 貼上截圖..."
             maxLength={4000}
             className="w-full resize-none rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-800 placeholder-slate-400 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 sm:text-sm"
           />
 
-          {/* Current Attachment / Poll Preview Card (with visual thumbnail!) */}
+          {/* Current Attachment Preview Card */}
           {(attachment || poll) && toolView === "none" && (
             <div className="space-y-2 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-3 text-sm">
               {attachment?.url &&
@@ -539,6 +499,15 @@ export function PostComposerModal({
                     />
                   </div>
                 )}
+              {attachment?.type === "youtube" && attachment.thumbnailUrl && (
+                <div className="overflow-hidden rounded-xl bg-slate-900">
+                  <img
+                    src={attachment.thumbnailUrl}
+                    alt="YouTube 預覽"
+                    className="max-h-40 w-full object-cover"
+                  />
+                </div>
+              )}
               {attachment?.type === "album" && attachment.urls?.[0] && (
                 <div className="grid grid-cols-4 gap-1.5">
                   {attachment.urls.slice(0, 4).map((u, i) => (
@@ -553,8 +522,12 @@ export function PostComposerModal({
               )}
               <div className="flex items-center justify-between gap-3 px-1">
                 <div className="min-w-0 flex-1">
-                  <span className="inline-block rounded bg-indigo-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
-                    {poll ? "投票" : attachment?.type}
+                  <span className="inline-block rounded bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                    {poll
+                      ? "投票"
+                      : attachment
+                        ? `自動判別：${getAttachmentTypeLabel(attachment)}`
+                        : ""}
                   </span>
                   <p className="mt-1 truncate text-xs font-semibold text-slate-800">
                     {poll
@@ -570,6 +543,9 @@ export function PostComposerModal({
                 <button
                   type="button"
                   onClick={() => {
+                    if (attachment?.url) {
+                      setDismissedAutoUrl(attachment.url);
+                    }
                     setAttachment(undefined);
                     setPoll(undefined);
                   }}
@@ -582,49 +558,118 @@ export function PostComposerModal({
             </div>
           )}
 
-          {/* Attachment Picker Trigger OR Active Tool Panel */}
+          {/* Unified Smart Auto-Detect Upload Bar (Replaces 15-button menu!) */}
           {toolView === "none" && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-3">
-              <div className="flex items-center gap-2 text-xs text-slate-600">
-                <Paperclip className="h-4 w-4 shrink-0 text-indigo-500" />
-                <span>可直接按 Ctrl+V 貼上截圖、拖曳檔案，或附加拍照、錄影、塗鴉、YouTube 等</span>
-              </div>
-              <div className="flex items-center gap-2">
+            <div className="space-y-2.5 rounded-2xl border border-dashed border-indigo-200 bg-slate-50/80 p-3.5">
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="flex flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-100">
+                  <Sparkles className="h-4 w-4 shrink-0 text-indigo-500" />
+                  <input
+                    type="text"
+                    value={smartInput}
+                    onChange={(e) => setSmartInput(e.target.value)}
+                    onPaste={(e) => {
+                      const text = e.clipboardData?.getData("text/plain")?.trim();
+                      if (
+                        text &&
+                        (extractLocationFromInput(text) ||
+                          extractFirstUrlFromText(text))
+                      ) {
+                        e.preventDefault();
+                        void handleSmartDetect(text, false);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void handleSmartDetect(smartInput, true);
+                      }
+                    }}
+                    placeholder="貼上連結、YouTube、Drive、地圖／座標，或輸入關鍵字搜尋..."
+                    className="min-w-0 flex-1 bg-transparent text-xs text-slate-800 placeholder-slate-400 outline-none sm:text-sm"
+                  />
+                  {smartInput.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSmartDetect(smartInput, true)}
+                      className="flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-500"
+                    >
+                      <Check className="h-3 w-3" />
+                      辨識
+                    </button>
+                  )}
+                </div>
+
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  className="flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-indigo-500"
                 >
                   <Upload className="h-3.5 w-3.5" />
-                  快速上傳
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setToolView("picker")}
-                  className="rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-500"
-                >
-                  開啟 15 項附件選單
+                  選擇檔案上傳
                 </button>
               </div>
-            </div>
-          )}
 
-          {toolView === "picker" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-inner">
-              <div className="mb-3 flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-500">選擇附加內容</span>
+              {/* Explicit Accepted Formats Notice */}
+              <p className="text-[11px] leading-relaxed text-slate-500">
+                <span className="font-bold text-indigo-700">自動判別支援格式：</span>
+                {ACCEPTED_FORMATS_SUMMARY}（單檔上限 {formatFileSize(MAX_UPLOAD_BYTES)}）
+              </p>
+
+              {/* Compact Inline Live Capture Tools (hardware / live creation only) */}
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-2">
+                <span className="mr-1 text-[11px] font-semibold text-slate-400">
+                  現場創作：
+                </span>
                 <button
                   type="button"
-                  onClick={() => setToolView("none")}
-                  className="text-xs text-slate-400 hover:text-slate-700"
+                  onClick={() => setToolView("camera")}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700"
                 >
-                  收合
+                  <Camera className="h-3 w-3 text-sky-600" />
+                  拍照
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setToolView("video")}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700"
+                >
+                  <Video className="h-3 w-3 text-sky-600" />
+                  錄影
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setToolView("audio")}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700"
+                >
+                  <Mic className="h-3 w-3 text-sky-600" />
+                  錄音
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setToolView("screen")}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700"
+                >
+                  <Monitor className="h-3 w-3 text-sky-600" />
+                  錄螢幕
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setToolView("draw")}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700"
+                >
+                  <Brush className="h-3 w-3 text-violet-600" />
+                  塗鴉
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setToolView("location")}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700"
+                >
+                  <MapPin className="h-3 w-3 text-orange-500" />
+                  定位
                 </button>
               </div>
-              <AttachmentPicker
-                onSelectType={handleSelectTool}
-                onQuickPasteOrSearch={(raw) => resolveSmartUrl(raw)}
-              />
             </div>
           )}
 
@@ -632,9 +677,15 @@ export function PostComposerModal({
             <CameraCapture
               busy={Boolean(busyMessage)}
               onCaptured={(blob, name, publishImmediately) =>
-                uploadBlobAsAttachment(blob, name, "camera", undefined, publishImmediately)
+                uploadBlobAsAttachment(
+                  blob,
+                  name,
+                  "camera",
+                  undefined,
+                  publishImmediately
+                )
               }
-              onCancel={() => setToolView("picker")}
+              onCancel={() => setToolView("none")}
             />
           )}
 
@@ -643,7 +694,7 @@ export function PostComposerModal({
               onRecorded={(blob, name, dur) =>
                 uploadBlobAsAttachment(blob, name, "video", dur)
               }
-              onCancel={() => setToolView("picker")}
+              onCancel={() => setToolView("none")}
             />
           )}
 
@@ -652,7 +703,7 @@ export function PostComposerModal({
               onRecorded={(blob, name, dur) =>
                 uploadBlobAsAttachment(blob, name, "audio", dur)
               }
-              onCancel={() => setToolView("picker")}
+              onCancel={() => setToolView("none")}
             />
           )}
 
@@ -661,26 +712,7 @@ export function PostComposerModal({
               onRecorded={(blob, name, dur) =>
                 uploadBlobAsAttachment(blob, name, "screen", dur)
               }
-              onCancel={() => setToolView("picker")}
-            />
-          )}
-
-          {toolView === "poll" && (
-            <PollBuilder
-              initial={poll}
-              onConfirm={(p) => {
-                setPoll(p);
-                setAttachment({ type: "poll", title: p.question });
-                setToolView("none");
-              }}
-              onCancel={() => setToolView("picker")}
-            />
-          )}
-
-          {toolView === "album" && (
-            <AlbumUploader
-              onConfirm={handleAlbumConfirm}
-              onCancel={() => setToolView("picker")}
+              onCancel={() => setToolView("none")}
             />
           )}
 
@@ -696,29 +728,13 @@ export function PostComposerModal({
                 });
                 setToolView("none");
               }}
-              onCancel={() => setToolView("picker")}
+              onCancel={() => setToolView("none")}
             />
           )}
 
-          {toolView === "wallplus" && (
-            <WallplusPicker
-              currentWallId={wallId}
-              onSelected={(w) => {
-                setAttachment({
-                  type: "wallplus",
-                  linkedWallId: w.id,
-                  linkedWallTitle: w.title,
-                  description: w.description,
-                });
-                setToolView("none");
-              }}
-              onCancel={() => setToolView("picker")}
-            />
-          )}
-
-          {isMediaSearchTool && (
+          {toolView === "web_search" && (
             <MediaSearchPanel
-              kind={toolView as MediaSearchKind}
+              kind={"web_search" as MediaSearchKind}
               initialQuery={quickSearchSeed}
               onSelect={(selectedAtt) => {
                 setAttachment(selectedAtt);
@@ -730,63 +746,9 @@ export function PostComposerModal({
               }}
               onCancel={() => {
                 setQuickSearchSeed("");
-                setToolView("picker");
+                setToolView("none");
               }}
             />
-          )}
-
-          {isUrlTool && (
-            <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-sm font-bold text-slate-800">
-                  {URL_TOOL_CONFIG[toolView].title}
-                </p>
-                {URL_TOOL_CONFIG[toolView].helperUrl && (
-                  <a
-                    href={URL_TOOL_CONFIG[toolView].helperUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline"
-                  >
-                    {URL_TOOL_CONFIG[toolView].helperLabel}
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                )}
-              </div>
-
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={urlInput}
-                  onChange={(e) => setUrlInput(e.target.value)}
-                  placeholder={URL_TOOL_CONFIG[toolView].placeholder}
-                  className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                />
-                <button
-                  type="button"
-                  onClick={() => resolveSmartUrl(urlInput, toolView)}
-                  disabled={!urlInput.trim()}
-                  className="flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-40"
-                >
-                  <Check className="h-4 w-4" />
-                  套用
-                </button>
-              </div>
-
-              {URL_TOOL_CONFIG[toolView].note && (
-                <p className="text-xs text-slate-500">
-                  {URL_TOOL_CONFIG[toolView].note}
-                </p>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setToolView("picker")}
-                className="text-xs font-medium text-slate-500 hover:text-slate-800"
-              >
-                ← 返回 15 項附件選單
-              </button>
-            </div>
           )}
 
           {/* Error / Busy Feedback */}
@@ -833,22 +795,17 @@ export function PostComposerModal({
             </button>
             <button
               type="submit"
-              disabled={
-                Boolean(busyMessage) ||
-                (toolView !== "none" && toolView !== "picker")
-              }
+              disabled={Boolean(busyMessage) || toolView !== "none"}
               className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-indigo-500 disabled:opacity-40"
               title={
-                toolView !== "none" && toolView !== "picker"
-                  ? "請先完成上方附件工具的確認按鈕"
-                  : undefined
+                toolView !== "none" ? "請先完成上方創作工具的確認按鈕" : undefined
               }
             >
-              {toolView !== "none" && toolView !== "picker"
-                ? "請先確認上方附件"
+              {toolView !== "none"
+                ? "請先確認上方內容"
                 : editingPost
-                ? "儲存變更"
-                : "發佈貼文"}
+                  ? "儲存變更"
+                  : "發佈貼文"}
             </button>
           </div>
         </div>

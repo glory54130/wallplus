@@ -1,22 +1,13 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import {
   ArrowRightLeft,
   Check,
-  ChevronLeft,
-  ChevronRight,
-  ExternalLink,
-  FileText,
-  HardDrive,
   Heart,
-  MapPin,
   MessageCircle,
   Pencil,
   Pin,
-  Send,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import type {
@@ -28,12 +19,9 @@ import type {
   WallStatus,
 } from "@/types/wallplus";
 import { getWallService } from "@/lib/data/wall-service";
-import {
-  formatDuration,
-  formatFileSize,
-  formatTime,
-  getCardColorStyle,
-} from "@/lib/utils";
+import { formatTime, getCardColorStyle } from "@/lib/utils";
+import { AttachmentRenderer } from "./AttachmentRenderer";
+import { CommentComposer } from "./CommentComposer";
 
 interface PostCardProps {
   wallId: string;
@@ -71,9 +59,6 @@ export function PostCard({
   const [comments, setComments] = useState<Comment[]>([]);
   const [pollVotes, setPollVotes] = useState<PollVote[]>([]);
   const [showComments, setShowComments] = useState(false);
-  const [commentText, setCommentText] = useState("");
-  const [albumIdx, setAlbumIdx] = useState(0);
-  const [showDrivePreview, setShowDrivePreview] = useState(false);
   const [moveMenuOpen, setMoveMenuOpen] = useState(false);
   const moveMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -114,22 +99,6 @@ export function PostCard({
     await svc.toggleReaction(wallId, post.id, currentUid);
   };
 
-  const handleAddComment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!commentText.trim()) return;
-    if (!currentUid || !currentName) {
-      onRequireJoin();
-      return;
-    }
-    await svc.addComment(wallId, post.id, {
-      authorUid: currentUid,
-      authorName: currentName,
-      authorRole: isInstructor ? "instructor" : "student",
-      text: commentText.trim(),
-    });
-    setCommentText("");
-  };
-
   const handleVote = async (optionId: string) => {
     if (!post.poll) return;
     if (wallStatus === "dismissed" && !isInstructor) return;
@@ -157,293 +126,6 @@ export function PostCard({
   const handleDelete = async () => {
     if (!confirm("確定要刪除這則貼文嗎？")) return;
     await svc.deletePost(wallId, post.id);
-  };
-
-  const renderAttachment = () => {
-    const att = post.attachment;
-    if (!att) return null;
-
-    if (att.type === "youtube" && att.youtubeId) {
-      return (
-        <div className="mt-2.5 overflow-hidden rounded-xl border border-slate-200 bg-black">
-          <iframe
-            src={`https://www.youtube.com/embed/${att.youtubeId}`}
-            title={att.title || "YouTube"}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-            className="aspect-video w-full border-0"
-          />
-        </div>
-      );
-    }
-
-    if (
-      (att.type === "camera" ||
-        att.type === "draw" ||
-        att.type === "image_search" ||
-        att.type === "gif") &&
-      att.url
-    ) {
-      return (
-        <a
-          href={att.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          draggable={false}
-          className="mt-2.5 block overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
-        >
-          <img
-            src={att.url}
-            alt={att.title || post.title || "附件圖片"}
-            draggable={false}
-            className="max-h-64 w-full object-cover"
-          />
-        </a>
-      );
-    }
-
-    if (att.type === "album" && att.urls && att.urls.length > 0) {
-      const safeIdx = albumIdx % att.urls.length;
-      return (
-        <div className="relative mt-2.5 overflow-hidden rounded-xl border border-slate-200 bg-slate-900">
-          <img
-            src={att.urls[safeIdx]}
-            alt={`相簿第 ${safeIdx + 1} 張`}
-            className="h-56 w-full object-contain"
-          />
-          {att.urls.length > 1 && (
-            <>
-              <button
-                type="button"
-                onClick={() =>
-                  setAlbumIdx((i) => (i - 1 + att.urls!.length) % att.urls!.length)
-                }
-                className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-black/60 p-1.5 text-white hover:bg-black/80"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setAlbumIdx((i) => (i + 1) % att.urls!.length)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-black/60 p-1.5 text-white hover:bg-black/80"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-              <span className="absolute bottom-2 right-2 rounded-full bg-black/65 px-2 py-0.5 text-[10px] font-semibold text-white">
-                {safeIdx + 1} / {att.urls.length}
-              </span>
-            </>
-          )}
-        </div>
-      );
-    }
-
-    if ((att.type === "video" || att.type === "screen") && att.url) {
-      return (
-        <div className="mt-2.5 overflow-hidden rounded-xl border border-slate-200 bg-black">
-          <video src={att.url} controls className="max-h-64 w-full" />
-          {att.durationSec ? (
-            <div className="bg-slate-900 px-2.5 py-1 text-[10px] text-slate-300">
-              {att.type === "screen" ? "螢幕錄製" : "課堂錄影"} ·{" "}
-              {formatDuration(att.durationSec)}
-            </div>
-          ) : null}
-        </div>
-      );
-    }
-
-    if (att.type === "audio" && att.url) {
-      return (
-        <div className="mt-2.5 rounded-xl border border-sky-200 bg-sky-50/70 p-2.5">
-          <audio src={att.url} controls className="w-full" />
-          {att.durationSec ? (
-            <p className="mt-1 text-[10px] text-slate-500">
-              語音錄製 · {formatDuration(att.durationSec)}
-            </p>
-          ) : null}
-        </div>
-      );
-    }
-
-    if (att.type === "upload" && att.url) {
-      if (att.mimeType?.startsWith("image/")) {
-        return (
-          <a
-            href={att.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            draggable={false}
-            className="mt-2.5 block overflow-hidden rounded-xl border border-slate-200"
-          >
-            <img
-              src={att.url}
-              alt={att.fileName || "上傳圖片"}
-              draggable={false}
-              className="max-h-64 w-full object-cover"
-            />
-          </a>
-        );
-      }
-      return (
-        <a
-          href={att.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          draggable={false}
-          className="mt-2.5 flex items-center gap-3 rounded-xl border border-slate-200 bg-white/80 p-3 transition hover:bg-slate-50"
-        >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-600">
-            <FileText className="h-5 w-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-bold text-slate-800">
-              {att.fileName || "附件檔案"}
-            </p>
-            <p className="text-[11px] text-slate-500">
-              {formatFileSize(att.fileSize)} · 點擊開啟或下載
-            </p>
-          </div>
-          <ExternalLink className="h-4 w-4 shrink-0 text-slate-400" />
-        </a>
-      );
-    }
-
-    if (att.type === "wallplus" && att.linkedWallId) {
-      return (
-        <Link
-          href={`/wall/${att.linkedWallId}`}
-          draggable={false}
-          className="mt-2.5 flex items-center gap-3 rounded-xl border border-violet-200 bg-gradient-to-r from-violet-50 to-indigo-50 p-3 transition hover:brightness-95"
-        >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-600 text-white">
-            <Sparkles className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <span className="text-[10px] font-bold uppercase text-violet-600">
-              Wallplus 互動牆
-            </span>
-            <p className="truncate text-xs font-bold text-slate-900">
-              {att.linkedWallTitle || att.linkedWallId}
-            </p>
-          </div>
-          <ExternalLink className="h-4 w-4 shrink-0 text-violet-500" />
-        </Link>
-      );
-    }
-
-    if (att.type === "gdrive" && att.url) {
-      return (
-        <div className="mt-2.5 overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50/70">
-          <div className="flex items-center gap-2.5 p-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white">
-              <HardDrive className="h-4 w-4" />
-            </div>
-            <a
-              href={att.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              draggable={false}
-              className="min-w-0 flex-1 hover:underline"
-            >
-              <p className="truncate text-xs font-bold text-slate-800">
-                {att.title || "Google Drive 雲端檔案"}
-              </p>
-              <p className="truncate text-[10px] text-slate-500">{att.url}</p>
-            </a>
-            <a
-              href={att.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              draggable={false}
-              className="shrink-0 text-emerald-600 hover:text-emerald-700"
-              title="開新分頁開啟"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          </div>
-          {att.gdriveFileId && (
-            <div className="border-t border-emerald-200/70 bg-white/70 px-2.5 py-1.5">
-              <button
-                type="button"
-                onClick={() => setShowDrivePreview((v) => !v)}
-                className="text-[11px] font-semibold text-emerald-700 hover:underline"
-              >
-                {showDrivePreview ? "收合檔案預覽 ▲" : "展開雲端檔案預覽 ▼"}
-              </button>
-              {showDrivePreview && (
-                <iframe
-                  src={`https://drive.google.com/file/d/${att.gdriveFileId}/preview`}
-                  title={att.title || "Google Drive 預覽"}
-                  className="mt-2 h-48 w-full rounded-lg border border-slate-200 bg-white"
-                  allow="autoplay"
-                />
-              )}
-            </div>
-          )}
-        </div>
-      );
-    }
-
-    if (att.type === "location" && att.lat !== undefined && att.lng !== undefined) {
-      return (
-        <div className="mt-2.5 overflow-hidden rounded-xl border border-orange-200 bg-white">
-          <iframe
-            title={att.placeName || "地圖位置"}
-            src={`https://www.openstreetmap.org/export/embed.html?bbox=${att.lng - 0.01},${att.lat - 0.008},${att.lng + 0.01},${att.lat + 0.008}&layer=mapnik&marker=${att.lat},${att.lng}`}
-            className="h-36 w-full border-0"
-          />
-          <a
-            href={`https://www.google.com/maps/search/?api=1&query=${att.lat},${att.lng}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-orange-50"
-          >
-            <span className="flex items-center gap-1.5 truncate font-bold text-slate-800">
-              <MapPin className="h-3.5 w-3.5 shrink-0 text-orange-500" />
-              <span className="truncate">{att.placeName}</span>
-            </span>
-            <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-          </a>
-        </div>
-      );
-    }
-
-    if ((att.type === "link" || att.type === "web_search") && att.url) {
-      return (
-        <a
-          href={att.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          draggable={false}
-          className="mt-2.5 block overflow-hidden rounded-xl border border-slate-200 bg-white transition hover:border-indigo-300"
-        >
-          {att.thumbnailUrl && (
-            <img
-              src={att.thumbnailUrl}
-              alt={att.title || ""}
-              draggable={false}
-              className="max-h-36 w-full object-cover"
-            />
-          )}
-          <div className="p-2.5">
-            <p className="line-clamp-2 text-xs font-bold text-slate-800">
-              {att.title || att.url}
-            </p>
-            {att.description && (
-              <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-500">
-                {att.description}
-              </p>
-            )}
-            <p className="mt-1 flex items-center gap-1 truncate text-[10px] text-indigo-600">
-              <ExternalLink className="h-3 w-3 shrink-0" />
-              <span className="truncate">{att.url}</span>
-            </p>
-          </div>
-        </a>
-      );
-    }
-
-    return null;
   };
 
   const renderPoll = () => {
@@ -653,7 +335,7 @@ export function PostCard({
       )}
 
       {/* Attachments & Polls */}
-      {renderAttachment()}
+      <AttachmentRenderer attachment={post.attachment} fallbackAlt={post.title} />
       {renderPoll()}
 
       {/* Footer: Like & Comments */}
@@ -689,14 +371,21 @@ export function PostCard({
               key={c.id}
               className="flex items-start justify-between gap-2 rounded-xl bg-white/80 px-2.5 py-2 text-xs"
             >
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <span className="font-bold text-slate-800">{c.authorName}</span>
                 {c.authorRole === "instructor" && (
                   <span className="ml-1 rounded bg-indigo-100 px-1 text-[9px] font-bold text-indigo-700">
                     講師
                   </span>
                 )}
-                <p className="mt-0.5 text-slate-700">{c.text}</p>
+                {c.text && (
+                  <p className="mt-0.5 whitespace-pre-wrap break-words text-slate-700">
+                    {c.text}
+                  </p>
+                )}
+                {c.attachment && (
+                  <AttachmentRenderer attachment={c.attachment} compact />
+                )}
               </div>
               {(isInstructor || c.authorUid === currentUid) && (
                 <button
@@ -712,22 +401,14 @@ export function PostCard({
           ))}
 
           {(wallStatus === "active" || isInstructor) && (
-            <form onSubmit={handleAddComment} className="flex w-full items-center gap-1 pt-1 max-[480px]:gap-1.5">
-              <input
-                type="text"
-                value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
-                placeholder="新增留言..."
-                className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] outline-none focus:border-indigo-400 max-[480px]:px-2.5 max-[480px]:py-2 max-[480px]:text-base"
-              />
-              <button
-                type="submit"
-                disabled={!commentText.trim()}
-                className="shrink-0 rounded-lg bg-indigo-600 p-1.5 text-white hover:bg-indigo-500 disabled:opacity-40 max-[480px]:p-2"
-              >
-                <Send className="h-3 w-3 max-[480px]:h-3.5 max-[480px]:w-3.5" />
-              </button>
-            </form>
+            <CommentComposer
+              wallId={wallId}
+              postId={post.id}
+              currentUid={currentUid}
+              currentName={currentName}
+              isInstructor={isInstructor}
+              onRequireJoin={onRequireJoin}
+            />
           )}
         </div>
       )}

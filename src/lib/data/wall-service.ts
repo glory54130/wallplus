@@ -123,7 +123,13 @@ export interface WallAdapter {
   addComment(
     wallId: string,
     postId: string,
-    input: { authorUid: string; authorName: string; authorRole: "instructor" | "student"; text: string }
+    input: {
+      authorUid: string;
+      authorName: string;
+      authorRole: "instructor" | "student";
+      text: string;
+      attachment?: PostAttachment;
+    }
   ): Promise<void>;
   deleteComment(wallId: string, postId: string, commentId: string): Promise<void>;
 

@@ -26,6 +26,7 @@ import { StudentActivityPopup } from "@/components/live/StudentActivityPopup";
 import { DanmakuOverlay } from "@/components/live/DanmakuOverlay";
 import { DanmakuBar } from "@/components/live/DanmakuBar";
 import { DanmakuDrawerModal } from "@/components/live/DanmakuDrawerModal";
+import { useFloatingDanmakuPip } from "@/components/live/FloatingDanmakuPip";
 import {
   LeaderboardModal,
   rankParticipants,
@@ -117,11 +118,21 @@ export default function WallBoardPage() {
     };
   }, [svc, wallId]);
 
-  // Subscribe to danmaku stream (instructor always subscribed; students subscribed when overlay/drawer enabled to save Spark reads)
+  const {
+    isPipOpen,
+    pipError,
+    togglePip,
+    pipPortal,
+  } = useFloatingDanmakuPip({
+    wallTitle: wall?.title || "Wallplus 課堂",
+    messages: danmaku,
+  });
+
+  // Subscribe to danmaku stream (instructor always subscribed; students subscribed when overlay/drawer/PiP enabled to save Spark reads)
   useEffect(() => {
-    if (!isInstructor && !showDanmakuDrawer && !showDanmakuOverlay) return;
+    if (!isInstructor && !showDanmakuDrawer && !showDanmakuOverlay && !isPipOpen) return;
     return svc.subscribeDanmaku(wallId, setDanmaku, 60);
-  }, [svc, wallId, isInstructor, showDanmakuDrawer, showDanmakuOverlay]);
+  }, [svc, wallId, isInstructor, showDanmakuDrawer, showDanmakuOverlay, isPipOpen]);
 
   // Default students to non-flying danmaku overlay on first load for low Firestore reads (can enable in drawer anytime)
   useEffect(() => {
@@ -544,6 +555,8 @@ export default function WallBoardPage() {
           hasActiveActivity={Boolean(activeLiveActivity)}
           onOpenDanmakuDrawer={() => setShowDanmakuDrawer(true)}
           danmakuCount={danmaku.length}
+          onToggleFloatingDanmaku={togglePip}
+          isFloatingDanmakuOpen={isPipOpen}
           onOpenGames={() => setShowGamesModal(true)}
           hasActiveBuzzer={Boolean(wall.buzzer && wall.buzzer.status !== "closed")}
           onOpenLeaderboard={() => setShowLeaderboard(true)}
@@ -571,6 +584,9 @@ export default function WallBoardPage() {
         messages={danmaku}
         enabled={showDanmakuOverlay && wall.danmakuEnabled !== false}
       />
+
+      {/* Always-on-Top Floating Danmaku Window Portal (Document PiP) */}
+      {pipPortal}
 
       {/* Floating return pill ONLY when the logged-in instructor is previewing Student view */}
       {realIsInstructor && previewAsStudent && (
@@ -908,6 +924,9 @@ export default function WallBoardPage() {
         onToggleAnonymous={(allow) =>
           svc.updateWall(wall.id, { danmakuAnonymous: allow })
         }
+        onToggleFloatingDanmaku={togglePip}
+        isFloatingDanmakuOpen={isPipOpen}
+        floatingDanmakuError={pipError}
         onTogglePin={(msg) =>
           svc.updateDanmaku(wall.id, msg.id, { pinned: !msg.pinned })
         }

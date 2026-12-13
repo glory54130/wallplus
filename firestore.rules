@@ -74,7 +74,8 @@ rules_version = '2';
 //   - authorUid: string (required, 1..128 chars)
 //   - authorName: string (required, 1..60 chars)
 //   - authorRole: string (required, 'instructor' | 'student')
-//   - text: string (required, 1..2000 chars)
+//   - text: string (required, 0..2000 chars; must be non-empty when attachment is absent)
+//   - attachment: map (optional, bounded PostAttachment schema)
 //   - createdAt: number (required, > 0)
 //
 // Collection: walls/{wallId}/posts/{postId}/reactions/{uid}
@@ -471,14 +472,17 @@ service cloud.firestore {
     }
 
     function isValidComment(data, postId) {
-      let allowed = ['postId', 'authorUid', 'authorName', 'authorRole', 'text', 'createdAt'];
+      let allowed = ['postId', 'authorUid', 'authorName', 'authorRole', 'text', 'attachment', 'createdAt'];
+      let required = ['postId', 'authorUid', 'authorName', 'authorRole', 'text', 'createdAt'];
       return hasOnlyAllowedFields(allowed) &&
-             hasRequiredFields(allowed) &&
+             hasRequiredFields(required) &&
              data.postId == postId &&
              data.authorUid is string && data.authorUid.size() > 0 && data.authorUid.size() <= 128 &&
              data.authorName is string && data.authorName.size() > 0 && data.authorName.size() <= 60 &&
              data.authorRole in ['instructor', 'student'] &&
-             data.text is string && data.text.size() > 0 && data.text.size() <= 2000 &&
+             data.text is string && data.text.size() <= 2000 &&
+             (data.text.size() > 0 || 'attachment' in data) &&
+             (!('attachment' in data) || isValidAttachment(data.attachment)) &&
              data.createdAt is number && data.createdAt > 0;
     }
 

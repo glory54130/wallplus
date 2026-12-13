@@ -537,14 +537,18 @@ export const firebaseAdapter: WallAdapter = {
     const commentRef = doc(
       collection(db, "walls", wallId, "posts", postId, "comments")
     );
-    batch.set(commentRef, {
-      postId,
-      authorUid: input.authorUid,
-      authorName: input.authorName,
-      authorRole: input.authorRole,
-      text: input.text,
-      createdAt: now,
-    });
+    batch.set(
+      commentRef,
+      stripUndefined({
+        postId,
+        authorUid: input.authorUid,
+        authorName: input.authorName,
+        authorRole: input.authorRole,
+        text: input.text,
+        attachment: input.attachment,
+        createdAt: now,
+      } as Record<string, unknown>)
+    );
     batch.update(doc(db, "walls", wallId, "posts", postId), {
       commentCount: increment(1),
     });

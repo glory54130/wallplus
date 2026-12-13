@@ -213,6 +213,7 @@ export interface Comment {
   authorName: string;
   authorRole: AuthorRole;
   text: string;
+  attachment?: PostAttachment;
   createdAt: number;
 }
 
