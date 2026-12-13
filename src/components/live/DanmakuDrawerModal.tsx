@@ -2,12 +2,16 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  Bell,
+  BellRing,
   CheckCircle2,
   Cloud,
   MessageSquare,
   PictureInPicture2,
   Pin,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import type { DanmakuMessage } from "@/types/wallplus";
@@ -31,6 +35,11 @@ interface DanmakuDrawerModalProps {
   onToggleFloatingDanmaku?: () => void;
   isFloatingDanmakuOpen?: boolean;
   floatingDanmakuError?: string;
+  onToggleDanmakuNotify?: () => void;
+  isDanmakuNotifyEnabled?: boolean;
+  danmakuNotifySound?: boolean;
+  onToggleDanmakuNotifySound?: (enabled: boolean) => void;
+  danmakuNotifyError?: string;
 }
 
 export function DanmakuDrawerModal({
@@ -50,6 +59,11 @@ export function DanmakuDrawerModal({
   onToggleFloatingDanmaku,
   isFloatingDanmakuOpen = false,
   floatingDanmakuError = "",
+  onToggleDanmakuNotify,
+  isDanmakuNotifyEnabled = false,
+  danmakuNotifySound = true,
+  onToggleDanmakuNotifySound,
+  danmakuNotifyError = "",
 }: DanmakuDrawerModalProps) {
   const [tab, setTab] = useState<"list" | "cloud">("list");
 
@@ -151,34 +165,80 @@ export function DanmakuDrawerModal({
           </div>
         </div>
 
-        {/* Always-on-Top Floating Danmaku Bar Banner (works over PowerPoint!) */}
-        {onToggleFloatingDanmaku && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cyan-200/70 bg-cyan-50/80 px-5 py-2.5 text-xs">
-            <div className="min-w-0 flex-1 text-cyan-950">
-              <p className="font-bold">
-                播放 PowerPoint／簡報時也要看彈幕？開啟「系統置頂浮動彈幕窗」
-              </p>
-              <p className="text-[11px] text-cyan-800">
-                可自由拖曳到簡報上方或下方邊緣，即使 Wallplus 在背景也能保持最上層即時顯示（建議使用桌面版 Chrome / Edge）
-              </p>
-              {floatingDanmakuError && (
-                <p className="mt-1 font-semibold text-rose-600">
-                  {floatingDanmakuError}
+        {/* Background Notification (Recommended: 0% PPT obstruction) + Optional Mini Floating Strip */}
+        {(onToggleDanmakuNotify || onToggleFloatingDanmaku) && (
+          <div className="space-y-2 border-b border-cyan-200/70 bg-cyan-50/80 px-5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 flex-1 text-cyan-950">
+                <p className="font-bold">
+                  播放 PowerPoint／縮小視窗時不漏接提問（完全不擋簡報）
                 </p>
-              )}
+                <p className="text-[11px] text-cyan-800">
+                  開啟「背景提問通知」後，平時畫面 100% 乾淨；學員發問時才會在系統右下角彈出通知並自動消失
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                {onToggleDanmakuNotify && (
+                  <button
+                    type="button"
+                    onClick={onToggleDanmakuNotify}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold shadow-sm transition ${
+                      isDanmakuNotifyEnabled
+                        ? "bg-emerald-600 text-white hover:bg-emerald-500"
+                        : "bg-indigo-600 text-white hover:bg-indigo-500"
+                    }`}
+                  >
+                    {isDanmakuNotifyEnabled ? (
+                      <BellRing className="h-3.5 w-3.5" />
+                    ) : (
+                      <Bell className="h-3.5 w-3.5" />
+                    )}
+                    {isDanmakuNotifyEnabled ? "背景通知開啟中" : "開啟背景提問通知"}
+                  </button>
+                )}
+
+                {onToggleDanmakuNotifySound && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleDanmakuNotifySound(!danmakuNotifySound)}
+                    title={danmakuNotifySound ? "關閉提示音" : "開啟輕柔提示音"}
+                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
+                      danmakuNotifySound
+                        ? "border-indigo-200 bg-white text-indigo-700"
+                        : "border-slate-200 bg-white/70 text-slate-400"
+                    }`}
+                  >
+                    {danmakuNotifySound ? (
+                      <Volume2 className="h-3.5 w-3.5" />
+                    ) : (
+                      <VolumeX className="h-3.5 w-3.5" />
+                    )}
+                    提示音
+                  </button>
+                )}
+
+                {onToggleFloatingDanmaku && (
+                  <button
+                    type="button"
+                    onClick={onToggleFloatingDanmaku}
+                    title="開啟迷你浮動小條（420×76，可拖到簡報角落）"
+                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
+                      isFloatingDanmakuOpen
+                        ? "border-emerald-300 bg-emerald-600 text-white"
+                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <PictureInPicture2 className="h-3.5 w-3.5" />
+                    {isFloatingDanmakuOpen ? "關閉迷你條" : "迷你浮動條"}
+                  </button>
+                )}
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={onToggleFloatingDanmaku}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold shadow-sm transition ${
-                isFloatingDanmakuOpen
-                  ? "bg-emerald-600 text-white hover:bg-emerald-500"
-                  : "bg-cyan-600 text-white hover:bg-cyan-500"
-              }`}
-            >
-              <PictureInPicture2 className="h-3.5 w-3.5" />
-              {isFloatingDanmakuOpen ? "關閉置頂彈幕窗" : "開啟置頂彈幕窗"}
-            </button>
+            {(danmakuNotifyError || floatingDanmakuError) && (
+              <p className="font-semibold text-rose-600">
+                {danmakuNotifyError || floatingDanmakuError}
+              </p>
+            )}
           </div>
         )}
 

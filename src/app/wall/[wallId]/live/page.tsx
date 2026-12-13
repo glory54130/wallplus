@@ -5,11 +5,12 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
   ArrowLeft,
+  Bell,
+  BellRing,
   Cloud,
   Eye,
   EyeOff,
   MessageSquare,
-  PictureInPicture2,
   QrCode,
   Sparkles,
   Trophy,
@@ -29,7 +30,7 @@ import type {
 } from "@/types/wallplus";
 import { ActivityResultsView } from "@/components/live/ActivityResultsView";
 import { DanmakuOverlay } from "@/components/live/DanmakuOverlay";
-import { useFloatingDanmakuPip } from "@/components/live/FloatingDanmakuPip";
+import { useDanmakuNotifications } from "@/components/live/useDanmakuNotifications";
 import { WordCloudView } from "@/components/live/WordCloudView";
 import { QrShareModal } from "@/components/QrShareModal";
 
@@ -51,7 +52,7 @@ export default function LiveProjectionPage() {
 
   const isInstructor = Boolean(user?.isInstructor);
 
-  const { isPipOpen, togglePip, pipPortal } = useFloatingDanmakuPip({
+  const { notifyEnabled, toggleNotify } = useDanmakuNotifications({
     wallTitle: wall?.title || "Wallplus 大屏",
     messages: danmaku,
   });
@@ -120,7 +121,6 @@ export default function LiveProjectionPage() {
     <div className="relative flex min-h-screen flex-col overflow-hidden bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 text-white">
       {/* Big-Screen Flying Danmaku Overlay */}
       <DanmakuOverlay messages={danmaku} enabled={showBullets} lanes={8} large />
-      {pipPortal}
 
       {/* Top Projection Bar */}
       <header className="relative z-40 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-slate-950/80 px-5 py-3 backdrop-blur-md">
@@ -212,16 +212,16 @@ export default function LiveProjectionPage() {
 
           <button
             type="button"
-            onClick={togglePip}
+            onClick={toggleNotify}
             className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-              isPipOpen
+              notifyEnabled
                 ? "border-emerald-300 bg-emerald-600 text-white"
                 : "border-cyan-400/40 bg-cyan-500/20 text-cyan-200 hover:bg-cyan-500/30"
             }`}
-            title="開啟系統最上層浮動彈幕窗（播放 PowerPoint 簡報時也能保持置頂顯示）"
+            title="開啟系統背景提問通知：播放 PPT 或縮小視窗時，學員發問才會在右下角彈出通知，完全不擋簡報！"
           >
-            <PictureInPicture2 className="h-3.5 w-3.5" />
-            {isPipOpen ? "彈幕置頂中" : "置頂彈幕窗"}
+            {notifyEnabled ? <BellRing className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
+            {notifyEnabled ? "提問通知中" : "提問通知"}
           </button>
 
           <button

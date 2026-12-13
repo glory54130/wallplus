@@ -189,17 +189,17 @@ function FloatingDanmakuView({
   wallTitle: string;
   messages: DanmakuMessage[];
 }) {
-  const [viewMode, setViewMode] = useState<"fly" | "feed">("fly");
-  const [fontSize, setFontSize] = useState<"sm" | "md" | "lg">("md");
+  const [viewMode, setViewMode] = useState<"fly" | "feed">("feed");
+  const [fontSize, setFontSize] = useState<"sm" | "md" | "lg">("sm");
   const [bullets, setBullets] = useState<FloatingBullet[]>([]);
 
   const seenIdsRef = useRef<Set<string>>(new Set());
   const initializedRef = useRef(false);
   const laneRef = useRef(0);
 
-  const lanes = fontSize === "lg" ? 2 : 3;
-  const laneHeight = fontSize === "lg" ? 48 : fontSize === "md" ? 38 : 30;
-  const fontPx = fontSize === "lg" ? 24 : fontSize === "md" ? 18 : 14;
+  const lanes = fontSize === "lg" ? 1 : 2;
+  const laneHeight = fontSize === "lg" ? 36 : fontSize === "md" ? 30 : 24;
+  const fontPx = fontSize === "lg" ? 18 : fontSize === "md" ? 15 : 13;
 
   useEffect(() => {
     if (!initializedRef.current) {
@@ -253,9 +253,9 @@ function FloatingDanmakuView({
       <div className="pip-bar">
         <div className="pip-title">
           <span className="pip-dot" />
-          <span>置頂彈幕 · {wallTitle}</span>
+          <span>迷你彈幕條</span>
           <span style={{ color: "#94a3b8", fontWeight: 600 }}>
-            （{messages.length} 則）
+            （{messages.length}）
           </span>
         </div>
         <div className="pip-controls">
@@ -425,8 +425,8 @@ export function useFloatingDanmakuPip({
           return;
         }
         const win = await window.documentPictureInPicture.requestWindow({
-          width: 920,
-          height: 165,
+          width: 420,
+          height: 76,
         });
         win.document.title = `Wallplus 置頂彈幕 - ${wallTitle}`;
         const styleEl = win.document.createElement("style");

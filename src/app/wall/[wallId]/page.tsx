@@ -27,6 +27,7 @@ import { DanmakuOverlay } from "@/components/live/DanmakuOverlay";
 import { DanmakuBar } from "@/components/live/DanmakuBar";
 import { DanmakuDrawerModal } from "@/components/live/DanmakuDrawerModal";
 import { useFloatingDanmakuPip } from "@/components/live/FloatingDanmakuPip";
+import { useDanmakuNotifications } from "@/components/live/useDanmakuNotifications";
 import {
   LeaderboardModal,
   rankParticipants,
@@ -128,11 +129,22 @@ export default function WallBoardPage() {
     messages: danmaku,
   });
 
-  // Subscribe to danmaku stream (instructor always subscribed; students subscribed when overlay/drawer/PiP enabled to save Spark reads)
+  const {
+    notifyEnabled,
+    soundEnabled: notifySoundEnabled,
+    setSoundEnabled: setNotifySoundEnabled,
+    notifyError,
+    toggleNotify,
+  } = useDanmakuNotifications({
+    wallTitle: wall?.title || "Wallplus 課堂",
+    messages: danmaku,
+  });
+
+  // Subscribe to danmaku stream (instructor always subscribed; students subscribed when overlay/drawer/PiP/notify enabled to save Spark reads)
   useEffect(() => {
-    if (!isInstructor && !showDanmakuDrawer && !showDanmakuOverlay && !isPipOpen) return;
+    if (!isInstructor && !showDanmakuDrawer && !showDanmakuOverlay && !isPipOpen && !notifyEnabled) return;
     return svc.subscribeDanmaku(wallId, setDanmaku, 60);
-  }, [svc, wallId, isInstructor, showDanmakuDrawer, showDanmakuOverlay, isPipOpen]);
+  }, [svc, wallId, isInstructor, showDanmakuDrawer, showDanmakuOverlay, isPipOpen, notifyEnabled]);
 
   // Default students to non-flying danmaku overlay on first load for low Firestore reads (can enable in drawer anytime)
   useEffect(() => {
@@ -555,8 +567,8 @@ export default function WallBoardPage() {
           hasActiveActivity={Boolean(activeLiveActivity)}
           onOpenDanmakuDrawer={() => setShowDanmakuDrawer(true)}
           danmakuCount={danmaku.length}
-          onToggleFloatingDanmaku={togglePip}
-          isFloatingDanmakuOpen={isPipOpen}
+          onToggleDanmakuNotify={toggleNotify}
+          isDanmakuNotifyEnabled={notifyEnabled}
           onOpenGames={() => setShowGamesModal(true)}
           hasActiveBuzzer={Boolean(wall.buzzer && wall.buzzer.status !== "closed")}
           onOpenLeaderboard={() => setShowLeaderboard(true)}
@@ -927,6 +939,11 @@ export default function WallBoardPage() {
         onToggleFloatingDanmaku={togglePip}
         isFloatingDanmakuOpen={isPipOpen}
         floatingDanmakuError={pipError}
+        onToggleDanmakuNotify={toggleNotify}
+        isDanmakuNotifyEnabled={notifyEnabled}
+        danmakuNotifySound={notifySoundEnabled}
+        onToggleDanmakuNotifySound={setNotifySoundEnabled}
+        danmakuNotifyError={notifyError}
         onTogglePin={(msg) =>
           svc.updateDanmaku(wall.id, msg.id, { pinned: !msg.pinned })
         }
