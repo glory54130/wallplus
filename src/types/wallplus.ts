@@ -90,6 +90,7 @@ export interface LiveActivityResponse {
   point?: { x: number; y: number };
   drawingUrl?: string;
   isCorrect?: boolean;
+  awardedPoints?: number;
   updatedAt: number;
 }
 
@@ -122,6 +123,7 @@ export interface WallDrawState {
   winnerName: string;
   drawnAt: number;
   round: number;
+  poolLabel?: string;
 }
 
 export interface Wall {
@@ -237,12 +239,22 @@ export interface Participant {
   lastActiveAt: number;
   score?: number;
   postCount?: number;
+  commentCount?: number;
+  likeCount?: number;
   danmakuCount?: number;
+  activityCount?: number;
+  activityPoints?: number;
   bonusPoints?: number;
 }
 
 export const POINTS_PER_POST = 10;
+export const POINTS_PER_COMMENT = 10;
+export const POINTS_PER_LIKE = 5;
 export const POINTS_PER_DANMAKU = 10;
+export const POINTS_PER_ACTIVITY = 10;
+export const POINTS_PER_CHOICE_CORRECT = 40;
+export const POINTS_PER_DRAW_ANSWER = 10;
+export const POINTS_PER_BUZZER_WIN = 50;
 
 export interface TakeawayStats {
   participantCount: number;

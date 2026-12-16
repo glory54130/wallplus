@@ -1,4 +1,12 @@
-import { ADMIN_EMAIL, POINTS_PER_DANMAKU, POINTS_PER_POST } from "@/types/wallplus";
+import {
+  ADMIN_EMAIL,
+  POINTS_PER_ACTIVITY,
+  POINTS_PER_CHOICE_CORRECT,
+  POINTS_PER_COMMENT,
+  POINTS_PER_DANMAKU,
+  POINTS_PER_LIKE,
+  POINTS_PER_POST,
+} from "@/types/wallplus";
 import type {
   Comment,
   DanmakuMessage,
@@ -769,14 +777,54 @@ export const localAdapter: WallAdapter = {
       attachment: input.attachment,
       createdAt: Date.now(),
     };
+    const now = comment.createdAt;
     const nextComments = [...(s.comments[key] || []), comment];
     const nextPosts = (s.posts[wallId] || []).map((p) =>
       p.id === postId ? { ...p, commentCount: nextComments.length } : p
     );
+    const curParticipants = s.participants[wallId] || [];
+    const nextParticipants =
+      input.authorRole === "student"
+        ? (() => {
+            const exists = curParticipants.some((p) => p.uid === input.authorUid);
+            if (exists) {
+              return curParticipants.map((p) =>
+                p.uid === input.authorUid
+                  ? {
+                      ...p,
+                      nickname: input.authorName,
+                      lastActiveAt: now,
+                      score: (p.score || 0) + POINTS_PER_COMMENT,
+                      commentCount: (p.commentCount || 0) + 1,
+                    }
+                  : p
+              );
+            }
+            return [
+              ...curParticipants,
+              {
+                uid: input.authorUid,
+                nickname: input.authorName,
+                joinedAt: now,
+                lastActiveAt: now,
+                score: POINTS_PER_COMMENT,
+                postCount: 0,
+                commentCount: 1,
+                likeCount: 0,
+                danmakuCount: 0,
+                activityCount: 0,
+                activityPoints: 0,
+                bonusPoints: 0,
+              },
+            ];
+          })()
+        : curParticipants;
+
     saveState({
       ...s,
       comments: { ...s.comments, [key]: nextComments },
       posts: { ...s.posts, [wallId]: nextPosts },
+      participants: { ...s.participants, [wallId]: nextParticipants },
     });
   },
 
@@ -801,22 +849,63 @@ export const localAdapter: WallAdapter = {
     });
   },
 
-  async toggleReaction(wallId, postId, uid, emoji = "❤️") {
+  async toggleReaction(wallId, postId, uid, emoji = "❤️", options) {
     const s = loadState();
     const key = `${wallId}:${postId}`;
     const current = s.reactions[key] || [];
     const exists = current.some((r) => r.uid === uid);
+    const now = Date.now();
     const nextReactions = exists
       ? current.filter((r) => r.uid !== uid)
-      : [...current, { uid, emoji, createdAt: Date.now() }];
+      : [...current, { uid, emoji, createdAt: now }];
     const delta = exists ? -1 : 1;
     const nextPosts = (s.posts[wallId] || []).map((p) =>
       p.id === postId ? { ...p, likeCount: Math.max(0, p.likeCount + delta) } : p
     );
+
+    const curParticipants = s.participants[wallId] || [];
+    const nextParticipants = options?.awardPoints
+      ? (() => {
+          const pExists = curParticipants.some((p) => p.uid === uid);
+          const ptsDelta = exists ? -POINTS_PER_LIKE : POINTS_PER_LIKE;
+          if (pExists) {
+            return curParticipants.map((p) =>
+              p.uid === uid
+                ? {
+                    ...p,
+                    lastActiveAt: now,
+                    score: Math.max(0, (p.score || 0) + ptsDelta),
+                    likeCount: Math.max(0, (p.likeCount || 0) + delta),
+                  }
+                : p
+            );
+          }
+          if (exists) return curParticipants;
+          return [
+            ...curParticipants,
+            {
+              uid,
+              nickname: options.nickname || "學員",
+              joinedAt: now,
+              lastActiveAt: now,
+              score: POINTS_PER_LIKE,
+              postCount: 0,
+              commentCount: 0,
+              likeCount: 1,
+              danmakuCount: 0,
+              activityCount: 0,
+              activityPoints: 0,
+              bonusPoints: 0,
+            },
+          ];
+        })()
+      : curParticipants;
+
     saveState({
       ...s,
       reactions: { ...s.reactions, [key]: nextReactions },
       posts: { ...s.posts, [wallId]: nextPosts },
+      participants: { ...s.participants, [wallId]: nextParticipants },
     });
   },
 
@@ -1049,18 +1138,81 @@ export const localAdapter: WallAdapter = {
     return res;
   },
 
-  async submitActivityResponse(wallId, activityId, response) {
+  async submitActivityResponse(wallId, activityId, response, options) {
     const s = loadState();
     const key = `${wallId}:${activityId}`;
-    const others = (s.activityResponses?.[key] || []).filter(
-      (r) => r.uid !== response.uid
-    );
+    const now = Date.now();
+    const existingList = s.activityResponses?.[key] || [];
+    const prevResp = existingList.find((r) => r.uid === response.uid);
+    const others = existingList.filter((r) => r.uid !== response.uid);
+
+    const shouldAward = options?.awardPoints !== false;
+    const targetPoints = shouldAward
+      ? response.isCorrect === true
+        ? POINTS_PER_CHOICE_CORRECT
+        : POINTS_PER_ACTIVITY
+      : 0;
+    const prevPoints = prevResp?.awardedPoints || 0;
+    const delta = targetPoints - prevPoints;
+    const isFirstResponse = !prevResp;
+
+    const curParticipants = s.participants[wallId] || [];
+    const nextParticipants =
+      shouldAward && (delta !== 0 || isFirstResponse)
+        ? (() => {
+            const pExists = curParticipants.some((p) => p.uid === response.uid);
+            if (pExists) {
+              return curParticipants.map((p) =>
+                p.uid === response.uid
+                  ? {
+                      ...p,
+                      nickname: response.authorName || p.nickname,
+                      lastActiveAt: now,
+                      score: Math.max(0, (p.score || 0) + delta),
+                      activityCount:
+                        (p.activityCount || 0) + (isFirstResponse ? 1 : 0),
+                      activityPoints: Math.max(
+                        0,
+                        (p.activityPoints || 0) + delta
+                      ),
+                    }
+                  : p
+              );
+            }
+            return [
+              ...curParticipants,
+              {
+                uid: response.uid,
+                nickname: response.authorName || "學員",
+                joinedAt: now,
+                lastActiveAt: now,
+                score: targetPoints,
+                postCount: 0,
+                commentCount: 0,
+                likeCount: 0,
+                danmakuCount: 0,
+                activityCount: 1,
+                activityPoints: targetPoints,
+                bonusPoints: 0,
+              },
+            ];
+          })()
+        : curParticipants;
+
     saveState({
       ...s,
       activityResponses: {
         ...(s.activityResponses || {}),
-        [key]: [...others, { ...response, updatedAt: Date.now() }],
+        [key]: [
+          ...others,
+          {
+            ...response,
+            awardedPoints: shouldAward ? targetPoints : undefined,
+            updatedAt: now,
+          },
+        ],
       },
+      participants: { ...s.participants, [wallId]: nextParticipants },
     });
   },
 

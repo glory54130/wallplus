@@ -135,7 +135,13 @@ export interface WallAdapter {
 
   // Reactions
   subscribeReactions(wallId: string, postId: string, cb: (reactions: Reaction[]) => void): Unsubscribe;
-  toggleReaction(wallId: string, postId: string, uid: string, emoji?: string): Promise<void>;
+  toggleReaction(
+    wallId: string,
+    postId: string,
+    uid: string,
+    emoji?: string,
+    options?: { awardPoints?: boolean; nickname?: string }
+  ): Promise<void>;
 
   // Polls
   subscribePollVotes(wallId: string, postId: string, cb: (votes: PollVote[]) => void): Unsubscribe;
@@ -212,7 +218,8 @@ export interface WallAdapter {
   submitActivityResponse(
     wallId: string,
     activityId: string,
-    response: LiveActivityResponse
+    response: LiveActivityResponse,
+    options?: { awardPoints?: boolean }
   ): Promise<void>;
 
   // Real-Time Danmaku (彈幕 & 課堂發問)

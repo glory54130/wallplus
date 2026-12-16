@@ -2,7 +2,9 @@
 
 import * as XLSX from "xlsx";
 import {
+  POINTS_PER_COMMENT,
   POINTS_PER_DANMAKU,
+  POINTS_PER_LIKE,
   POINTS_PER_POST,
   type Comment,
   type DanmakuMessage,
@@ -159,17 +161,29 @@ export function exportInstructorExcelReport(input: InstructorExcelReportInput) {
   const ranked = [...participants]
     .map((p) => {
       const pCount = Math.max(p.postCount || 0, postCountByUid.get(p.uid) || 0);
+      const cCount = p.commentCount || 0;
+      const lCount = p.likeCount || 0;
       const dCount = Math.max(p.danmakuCount || 0, dmCountByUid.get(p.uid) || 0);
+      const actPoints = p.activityPoints || 0;
       const bonus = p.bonusPoints || 0;
-      const computedScore = pCount * POINTS_PER_POST + dCount * POINTS_PER_DANMAKU + bonus;
+      const computedScore =
+        pCount * POINTS_PER_POST +
+        cCount * POINTS_PER_COMMENT +
+        lCount * POINTS_PER_LIKE +
+        dCount * POINTS_PER_DANMAKU +
+        actPoints +
+        bonus;
       const totalScore = Math.max(p.score || 0, computedScore);
       return {
         ...p,
         pCount,
+        cCount,
+        lCount,
         dCount,
+        actPoints,
         bonus,
         totalScore,
-        respCount: respCountByUid.get(p.uid) || 0,
+        respCount: Math.max(p.activityCount || 0, respCountByUid.get(p.uid) || 0),
       };
     })
     .sort((a, b) => b.totalScore - a.totalScore || a.joinedAt - b.joinedAt);
@@ -178,12 +192,13 @@ export function exportInstructorExcelReport(input: InstructorExcelReportInput) {
     "排名",
     "姓名／暱稱",
     "總分",
-    "貼文次數",
-    "貼文得分 (+10/次)",
-    "彈幕次數",
-    "彈幕得分 (+10/次)",
-    "老師加分",
-    "即時題作答次數",
+    "貼文數 (+10)",
+    "留言數 (+10)",
+    "按讚數 (+5)",
+    "彈幕數 (+10)",
+    "即時題作答數",
+    "即時互動得分 (+10/+40)",
+    "抽籤／搶答／老師加分",
     "加入時間",
     "最後互動時間",
   ];
@@ -198,11 +213,12 @@ export function exportInstructorExcelReport(input: InstructorExcelReportInput) {
       p.nickname,
       p.totalScore,
       p.pCount,
-      p.pCount * POINTS_PER_POST,
+      p.cCount,
+      p.lCount,
       p.dCount,
-      p.dCount * POINTS_PER_DANMAKU,
-      p.bonus,
       p.respCount,
+      p.actPoints,
+      p.bonus,
       fmtTime(p.joinedAt),
       fmtTime(p.lastActiveAt),
     ]);

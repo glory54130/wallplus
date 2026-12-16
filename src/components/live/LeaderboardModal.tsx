@@ -3,7 +3,13 @@
 import React from "react";
 import { Award, Minus, Plus, Trophy, Users, X } from "lucide-react";
 import {
+  POINTS_PER_ACTIVITY,
+  POINTS_PER_BUZZER_WIN,
+  POINTS_PER_CHOICE_CORRECT,
+  POINTS_PER_COMMENT,
   POINTS_PER_DANMAKU,
+  POINTS_PER_DRAW_ANSWER,
+  POINTS_PER_LIKE,
   POINTS_PER_POST,
   type Participant,
 } from "@/types/wallplus";
@@ -21,7 +27,10 @@ export function rankParticipants(participants: Participant[]): RankedParticipant
   const withScore = participants.map((p) => {
     const computed =
       (p.postCount || 0) * POINTS_PER_POST +
+      (p.commentCount || 0) * POINTS_PER_COMMENT +
+      (p.likeCount || 0) * POINTS_PER_LIKE +
       (p.danmakuCount || 0) * POINTS_PER_DANMAKU +
+      (p.activityPoints || 0) +
       (p.bonusPoints || 0);
     const totalScore = Math.max(p.score || 0, computed);
     return { ...p, totalScore };
@@ -72,7 +81,7 @@ export function LeaderboardModal({
                 課堂即時積分排行榜
               </h2>
               <p className="text-[11px] text-amber-50">
-                全部參與者 {ranked.length} 人 · 每貼文 +10 分 · 每彈幕 +10 分
+                全部參與者 {ranked.length} 人 · 互動即時自動加分
               </p>
             </div>
           </div>
@@ -83,6 +92,21 @@ export function LeaderboardModal({
           >
             <X className="h-5 w-5" />
           </button>
+        </div>
+
+        {/* Clear Scoring Rules Panel */}
+        <div className="border-b border-amber-100 bg-amber-50/70 px-5 py-2.5 text-[11px] text-slate-700">
+          <p className="mb-1 font-extrabold text-amber-800">🏆 課堂加分機制說明</p>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 leading-relaxed">
+            <span>貼文 <b>+{POINTS_PER_POST}</b></span>
+            <span>留言 <b>+{POINTS_PER_COMMENT}</b></span>
+            <span>彈幕 <b>+{POINTS_PER_DANMAKU}</b></span>
+            <span>按讚 <b>+{POINTS_PER_LIKE}</b></span>
+            <span>即時互動回應 <b>+{POINTS_PER_ACTIVITY}</b></span>
+            <span className="text-emerald-700">正解選擇題答對 <b>+{POINTS_PER_CHOICE_CORRECT}</b></span>
+            <span>抽籤有回答 <b>+{POINTS_PER_DRAW_ANSWER}</b></span>
+            <span className="text-rose-700">搶答成功 <b>+{POINTS_PER_BUZZER_WIN}</b></span>
+          </div>
         </div>
 
         {/* Current Student Personal Summary */}
@@ -100,8 +124,12 @@ export function LeaderboardModal({
                   {me.totalScore} <span className="text-xs font-bold">分</span>
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  貼文 {me.postCount || 0} · 彈幕 {me.danmakuCount || 0}
-                  {(me.bonusPoints || 0) > 0 ? ` · 老師加分 +${me.bonusPoints}` : ""}
+                  貼文 {me.postCount || 0} · 留言 {me.commentCount || 0} · 彈幕{" "}
+                  {me.danmakuCount || 0} · 按讚 {me.likeCount || 0} · 互動{" "}
+                  {me.activityCount || 0}
+                  {(me.bonusPoints || 0) !== 0
+                    ? ` · 老師 ${me.bonusPoints! > 0 ? "+" : ""}${me.bonusPoints}`
+                    : ""}
                 </p>
               </div>
             </div>
@@ -152,9 +180,11 @@ export function LeaderboardModal({
                           )}
                         </p>
                         <p className="text-[11px] text-slate-500">
-                          貼文 {p.postCount || 0} · 彈幕 {p.danmakuCount || 0}
-                          {(p.bonusPoints || 0) > 0
-                            ? ` · 額外加分 +${p.bonusPoints}`
+                          貼文 {p.postCount || 0} · 留言 {p.commentCount || 0} · 彈幕{" "}
+                          {p.danmakuCount || 0} · 按讚 {p.likeCount || 0} · 互動{" "}
+                          {p.activityCount || 0}
+                          {(p.bonusPoints || 0) !== 0
+                            ? ` · 老師 ${p.bonusPoints! > 0 ? "+" : ""}${p.bonusPoints}`
                             : ""}
                         </p>
                       </div>

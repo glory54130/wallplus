@@ -96,7 +96,10 @@ export function PostCard({
       onRequireJoin();
       return;
     }
-    await svc.toggleReaction(wallId, post.id, currentUid);
+    await svc.toggleReaction(wallId, post.id, currentUid, "❤️", {
+      awardPoints: !isInstructor,
+      nickname: currentName,
+    });
   };
 
   const handleVote = async (optionId: string) => {

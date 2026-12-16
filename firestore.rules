@@ -39,7 +39,7 @@ rules_version = '2';
 //   - shortUrl: string | null (optional, <= 300 chars, '' or http(s):// URL)
 //   - postSortOrder: string (optional, 'newest' | 'oldest')
 //   - buzzer: map | null (optional, bounded Fastest Buzzer state)
-//   - activeDraw: map | null (optional, bounded Lucky Draw state)
+//   - activeDraw: map | null (optional, bounded Lucky Draw state; optional poolLabel <= 80 chars)
 //   - createdAt: number (required, > 0, immutable)
 //   - updatedAt: number (required, > 0)
 //
@@ -89,12 +89,16 @@ rules_version = '2';
 //
 // Collection: walls/{wallId}/participants/{uid}
 //   - nickname: string (required, 1..60 chars)
-//   - joinedAt: number (required, > 0)
+//   - joinedAt: number (required, > 0, immutable for students)
 //   - lastActiveAt: number (required, > 0)
-//   - score: int (optional, 0..100000; student +0..10 per update)
-//   - postCount: int (optional, 0..100000; student +0..1 per update)
-//   - danmakuCount: int (optional, 0..100000; student +0..1 per update)
-//   - bonusPoints: int (optional, 0..100000; instructor-only modification)
+//   - score: int (optional, 0..100000; student create 0..40, update delta -30..40)
+//   - postCount: int (optional, 0..100000; student create 0..1, update delta 0..1)
+//   - commentCount: int (optional, 0..100000; student create 0..1, update delta 0..1)
+//   - likeCount: int (optional, 0..100000; student create 0..1, update delta -1..1)
+//   - danmakuCount: int (optional, 0..100000; student create 0..1, update delta 0..1)
+//   - activityCount: int (optional, 0..100000; student create 0..1, update delta 0..1)
+//   - activityPoints: int (optional, 0..100000; student create 0..40, update delta -30..40)
+//   - bonusPoints: int (optional, 0..100000; instructor-only modification, absent or 0 on student create)
 //
 // Collection: walls/{wallId}/takeaways/{docId}  (docId in ['draft', 'published'])
 //   - wallId: string (required, == wallId)
@@ -138,6 +142,7 @@ rules_version = '2';
 //   - point: map (optional, { x: number 0..1, y: number 0..1 })
 //   - drawingUrl: string (optional, valid URL/path <= 2000 chars)
 //   - isCorrect: bool (optional)
+//   - awardedPoints: int (optional, 0..40)
 //
 // Collection: walls/{wallId}/danmaku/{msgId}
 //   - wallId: string (required, == wallId, immutable)
@@ -267,14 +272,16 @@ service cloud.firestore {
     // ========================================================================
 
     function isValidActiveDraw(draw) {
-      let allowed = ['winnerUid', 'winnerName', 'drawnAt', 'round'];
+      let allowed = ['winnerUid', 'winnerName', 'drawnAt', 'round', 'poolLabel'];
+      let required = ['winnerUid', 'winnerName', 'drawnAt', 'round'];
       return draw is map &&
              draw.keys().hasOnly(allowed) &&
-             draw.keys().hasAll(allowed) &&
+             draw.keys().hasAll(required) &&
              draw.winnerUid is string && draw.winnerUid.size() > 0 && draw.winnerUid.size() <= 128 &&
              draw.winnerName is string && draw.winnerName.size() >= 1 && draw.winnerName.size() <= 40 &&
              draw.drawnAt is number && draw.drawnAt > 0 &&
-             draw.round is int && draw.round >= 1;
+             draw.round is int && draw.round >= 1 &&
+             (!('poolLabel' in draw) || (draw.poolLabel is string && draw.poolLabel.size() <= 80));
     }
 
     function isValidBuzzer(buzzer) {
@@ -506,7 +513,8 @@ service cloud.firestore {
     function isValidParticipant(data) {
       let allowed = [
         'nickname', 'joinedAt', 'lastActiveAt',
-        'score', 'postCount', 'danmakuCount', 'bonusPoints'
+        'score', 'postCount', 'commentCount', 'likeCount',
+        'danmakuCount', 'activityCount', 'activityPoints', 'bonusPoints'
       ];
       let required = ['nickname', 'joinedAt', 'lastActiveAt'];
       return hasOnlyAllowedFields(allowed) &&
@@ -516,30 +524,44 @@ service cloud.firestore {
              data.lastActiveAt is number && data.lastActiveAt > 0 &&
              (!('score' in data) || (data.score is int && data.score >= 0 && data.score <= 100000)) &&
              (!('postCount' in data) || (data.postCount is int && data.postCount >= 0 && data.postCount <= 100000)) &&
+             (!('commentCount' in data) || (data.commentCount is int && data.commentCount >= 0 && data.commentCount <= 100000)) &&
+             (!('likeCount' in data) || (data.likeCount is int && data.likeCount >= 0 && data.likeCount <= 100000)) &&
              (!('danmakuCount' in data) || (data.danmakuCount is int && data.danmakuCount >= 0 && data.danmakuCount <= 100000)) &&
+             (!('activityCount' in data) || (data.activityCount is int && data.activityCount >= 0 && data.activityCount <= 100000)) &&
+             (!('activityPoints' in data) || (data.activityPoints is int && data.activityPoints >= 0 && data.activityPoints <= 100000)) &&
              (!('bonusPoints' in data) || (data.bonusPoints is int && data.bonusPoints >= 0 && data.bonusPoints <= 100000));
     }
 
     function isValidStudentParticipantCreate(data) {
       return (!('bonusPoints' in data) || data.bonusPoints == 0) &&
-             (!('score' in data) || data.score == 0) &&
-             (!('postCount' in data) || data.postCount == 0) &&
-             (!('danmakuCount' in data) || data.danmakuCount == 0);
+             (!('score' in data) || (data.score is int && data.score >= 0 && data.score <= 40)) &&
+             (!('postCount' in data) || (data.postCount is int && data.postCount >= 0 && data.postCount <= 1)) &&
+             (!('commentCount' in data) || (data.commentCount is int && data.commentCount >= 0 && data.commentCount <= 1)) &&
+             (!('likeCount' in data) || (data.likeCount is int && data.likeCount >= 0 && data.likeCount <= 1)) &&
+             (!('danmakuCount' in data) || (data.danmakuCount is int && data.danmakuCount >= 0 && data.danmakuCount <= 1)) &&
+             (!('activityCount' in data) || (data.activityCount is int && data.activityCount >= 0 && data.activityCount <= 1)) &&
+             (!('activityPoints' in data) || (data.activityPoints is int && data.activityPoints >= 0 && data.activityPoints <= 40));
+    }
+
+    function isValidCounterDelta(newData, oldData, field, minDelta, maxDelta) {
+      let oldVal = oldData.get(field, 0);
+      let newVal = newData.get(field, 0);
+      return newVal >= 0 &&
+             newVal <= 100000 &&
+             newVal >= oldVal + minDelta &&
+             newVal <= oldVal + maxDelta;
     }
 
     function isValidStudentParticipantUpdate(newData, oldData) {
-      let oldBonus = oldData.get('bonusPoints', 0);
-      let newBonus = newData.get('bonusPoints', 0);
-      let oldScore = oldData.get('score', 0);
-      let newScore = newData.get('score', 0);
-      let oldPosts = oldData.get('postCount', 0);
-      let newPosts = newData.get('postCount', 0);
-      let oldDanmaku = oldData.get('danmakuCount', 0);
-      let newDanmaku = newData.get('danmakuCount', 0);
-      return newBonus == oldBonus &&
-             newScore >= oldScore && newScore <= oldScore + 10 &&
-             newPosts >= oldPosts && newPosts <= oldPosts + 1 &&
-             newDanmaku >= oldDanmaku && newDanmaku <= oldDanmaku + 1;
+      return newData.joinedAt == oldData.joinedAt &&
+             newData.get('bonusPoints', 0) == oldData.get('bonusPoints', 0) &&
+             isValidCounterDelta(newData, oldData, 'score', -30, 40) &&
+             isValidCounterDelta(newData, oldData, 'postCount', 0, 1) &&
+             isValidCounterDelta(newData, oldData, 'commentCount', 0, 1) &&
+             isValidCounterDelta(newData, oldData, 'likeCount', -1, 1) &&
+             isValidCounterDelta(newData, oldData, 'danmakuCount', 0, 1) &&
+             isValidCounterDelta(newData, oldData, 'activityCount', 0, 1) &&
+             isValidCounterDelta(newData, oldData, 'activityPoints', -30, 40);
     }
 
     function isValidTakeawayStats(stats) {
@@ -628,7 +650,7 @@ service cloud.firestore {
     function isValidActivityResponse(data) {
       let allowed = [
         'authorName', 'updatedAt', 'selectedOptions', 'text',
-        'rating', 'point', 'drawingUrl', 'isCorrect'
+        'rating', 'point', 'drawingUrl', 'isCorrect', 'awardedPoints'
       ];
       let required = ['authorName', 'updatedAt'];
       return hasOnlyAllowedFields(allowed) &&
@@ -640,7 +662,8 @@ service cloud.firestore {
              (!('rating' in data) || (data.rating is number && data.rating >= 1 && data.rating <= 10)) &&
              (!('point' in data) || isValidPoint(data.point)) &&
              (!('drawingUrl' in data) || (isValidUrlOrPath(data.drawingUrl) && data.drawingUrl.size() <= 2000)) &&
-             (!('isCorrect' in data) || data.isCorrect is bool);
+             (!('isCorrect' in data) || data.isCorrect is bool) &&
+             (!('awardedPoints' in data) || (data.awardedPoints is int && data.awardedPoints >= 0 && data.awardedPoints <= 40));
     }
 
     function isValidDanmaku(data, wallId) {

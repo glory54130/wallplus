@@ -578,7 +578,9 @@ export default function WallBoardPage() {
       {/* Active Lucky Draw Winner Celebration Banner */}
       {wall.activeDraw && (
         <div className="border-b border-amber-300/40 bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 px-4 py-2 text-center text-xs font-extrabold text-white shadow-md sm:text-sm">
-          🎲 第 {wall.activeDraw.round} 輪抽籤結果：恭喜「{wall.activeDraw.winnerName}」被抽中！
+          🎲 第 {wall.activeDraw.round} 輪抽籤
+          {wall.activeDraw.poolLabel ? `（${wall.activeDraw.poolLabel}）` : ""}
+          ：恭喜「{wall.activeDraw.winnerName}」被抽中！
           {isInstructor && (
             <button
               type="button"
@@ -681,7 +683,7 @@ export default function WallBoardPage() {
                 type="button"
                 onClick={() => setShowLeaderboard(true)}
                 className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 px-3 py-0.5 text-[11px] font-extrabold text-white shadow transition hover:brightness-110"
-                title="每貼文 +10 分、每彈幕 +10 分，點擊查看排行榜"
+                title="貼文/留言/彈幕/互動 +10、按讚 +5、正解選擇題 +40、抽籤回答 +10、搶答 +50（點擊查看排行榜與規則）"
               >
                 <Trophy className="h-3 w-3" />
                 <span>
@@ -874,6 +876,7 @@ export default function WallBoardPage() {
           onClose={() => setShowGamesModal(false)}
           wall={wall}
           participants={participants}
+          activities={activities}
           onUpdateWall={(patch) => svc.updateWall(wall.id, patch)}
           onAwardBonus={(uid, delta) => svc.awardBonusPoints(wall.id, uid, delta)}
         />
@@ -1026,8 +1029,12 @@ export default function WallBoardPage() {
             </div>
             <h3 className="mt-3 text-xl font-extrabold">加入《{wall.title}》</h3>
             <p className="mt-1 text-xs leading-relaxed text-slate-500">
-              免註冊帳號！輸入你在這堂課想顯示的暱稱，即可發文、按讚、留言與參與投票。
+              免註冊帳號！輸入你在這堂課想顯示的暱稱，即可發文、按讚、留言與參與互動。
             </p>
+            <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] leading-relaxed text-slate-700">
+              <span className="font-extrabold text-amber-800">🏆 課堂加分規則：</span>
+              貼文／留言／彈幕／即時互動 <b>+10</b>、按讚 <b>+5</b>、正解選擇題答對 <b>+40</b>、抽籤回答 <b>+10</b>、搶答成功 <b>+50</b>
+            </div>
 
             <form onSubmit={handleJoinSubmit} className="mt-4 space-y-3">
               <input

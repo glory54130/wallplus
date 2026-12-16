@@ -1,24 +1,37 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Award,
+  CheckCircle2,
   Dices,
   RotateCcw,
   Sparkles,
   Square,
   Users,
   X,
+  XCircle,
   Zap,
 } from "lucide-react";
-import type { Participant, Wall } from "@/types/wallplus";
+import {
+  POINTS_PER_BUZZER_WIN,
+  POINTS_PER_DRAW_ANSWER,
+  type LiveActivity,
+  type LiveActivityResponse,
+  type Participant,
+  type Wall,
+} from "@/types/wallplus";
+import { getWallService } from "@/lib/data/wall-service";
 import { generateId } from "@/lib/utils";
+
+type DrawPoolMode = "all" | "correct" | "wrong";
 
 interface ClassroomGamesModalProps {
   open: boolean;
   onClose: () => void;
   wall: Wall;
   participants: Participant[];
+  activities?: LiveActivity[];
   onUpdateWall: (
     patch: Partial<Pick<Wall, "buzzer" | "activeDraw">>
   ) => Promise<void>;
@@ -30,24 +43,68 @@ export function ClassroomGamesModal({
   onClose,
   wall,
   participants,
+  activities = [],
   onUpdateWall,
   onAwardBonus,
 }: ClassroomGamesModalProps) {
+  const svc = useMemo(() => getWallService(), []);
   const [tab, setTab] = useState<"draw" | "buzzer">(
     wall.buzzer && wall.buzzer.status !== "closed" ? "buzzer" : "draw"
   );
 
   // Lucky Draw state
+  const [drawPoolMode, setDrawPoolMode] = useState<DrawPoolMode>("all");
+  const [selectedActivityId, setSelectedActivityId] = useState<string>("");
+  const [activityResponses, setActivityResponses] = useState<
+    LiveActivityResponse[]
+  >([]);
   const [noRepeat, setNoRepeat] = useState(true);
   const [drawnUids, setDrawnUids] = useState<string[]>([]);
   const [rolling, setRolling] = useState(false);
   const [rollingName, setRollingName] = useState("");
   const [winner, setWinner] = useState<Participant | null>(null);
+  const [winnerPoolLabel, setWinnerPoolLabel] = useState("");
   const [bonusToast, setBonusToast] = useState("");
   const rollTimerRef = useRef<number | null>(null);
 
   // Buzzer state
   const [buzzerPrompt, setBuzzerPrompt] = useState("");
+
+  // Choice activities that have a designated correct answer
+  const choiceActivities = useMemo(
+    () =>
+      [...activities]
+        .filter(
+          (a) =>
+            a.type === "choice" &&
+            Array.isArray(a.correctOptions) &&
+            a.correctOptions.length > 0
+        )
+        .sort((a, b) => b.createdAt - a.createdAt),
+    [activities]
+  );
+
+  const effectiveActivityId =
+    selectedActivityId &&
+    choiceActivities.some((a) => a.id === selectedActivityId)
+      ? selectedActivityId
+      : choiceActivities[0]?.id || "";
+
+  const effectiveActivity =
+    choiceActivities.find((a) => a.id === effectiveActivityId) || null;
+
+  // Subscribe to responses of the selected choice activity when modal is open
+  useEffect(() => {
+    if (!open || !effectiveActivityId) {
+      setActivityResponses([]);
+      return;
+    }
+    return svc.subscribeActivityResponses(
+      wall.id,
+      effectiveActivityId,
+      setActivityResponses
+    );
+  }, [open, svc, wall.id, effectiveActivityId]);
 
   useEffect(() => {
     return () => {
@@ -55,11 +112,48 @@ export function ClassroomGamesModal({
     };
   }, []);
 
+  // Build candidate lists for Correct & Wrong from activity responses
+  const { correctCandidates, wrongCandidates } = useMemo(() => {
+    const byUid = new Map(participants.map((p) => [p.uid, p]));
+    const toParticipant = (r: LiveActivityResponse): Participant =>
+      byUid.get(r.uid) || {
+        uid: r.uid,
+        nickname: r.authorName || "學員",
+        joinedAt: r.updatedAt,
+        lastActiveAt: r.updatedAt,
+      };
+
+    const correct: Participant[] = [];
+    const wrong: Participant[] = [];
+    for (const r of activityResponses) {
+      if (r.isCorrect === true) {
+        correct.push(toParticipant(r));
+      } else if (r.isCorrect === false) {
+        wrong.push(toParticipant(r));
+      }
+    }
+    return { correctCandidates: correct, wrongCandidates: wrong };
+  }, [activityResponses, participants]);
+
   if (!open) return null;
 
+  const baseCandidates =
+    drawPoolMode === "correct"
+      ? correctCandidates
+      : drawPoolMode === "wrong"
+        ? wrongCandidates
+        : participants;
+
   const pool = noRepeat
-    ? participants.filter((p) => !drawnUids.includes(p.uid))
-    : participants;
+    ? baseCandidates.filter((p) => !drawnUids.includes(p.uid))
+    : baseCandidates;
+
+  const currentPoolLabel =
+    drawPoolMode === "correct"
+      ? `答對學員${effectiveActivity ? `（${effectiveActivity.title.slice(0, 16)}）` : ""}`
+      : drawPoolMode === "wrong"
+        ? `答錯學員${effectiveActivity ? `（${effectiveActivity.title.slice(0, 16)}）` : ""}`
+        : "全體參與者";
 
   const handleStartDraw = () => {
     if (rolling || pool.length === 0) return;
@@ -68,6 +162,7 @@ export function ClassroomGamesModal({
     setRolling(true);
 
     const chosen = pool[Math.floor(Math.random() * pool.length)];
+    const poolLabelSnapshot = currentPoolLabel;
     let ticks = 0;
     const totalTicks = 18;
 
@@ -83,14 +178,18 @@ export function ClassroomGamesModal({
         setRolling(false);
         setRollingName(chosen.nickname);
         setWinner(chosen);
+        setWinnerPoolLabel(poolLabelSnapshot);
         const nextRound = (wall.activeDraw?.round || 0) + 1;
-        setDrawnUids((prev) => (prev.includes(chosen.uid) ? prev : [...prev, chosen.uid]));
+        setDrawnUids((prev) =>
+          prev.includes(chosen.uid) ? prev : [...prev, chosen.uid]
+        );
         onUpdateWall({
           activeDraw: {
             winnerUid: chosen.uid,
             winnerName: chosen.nickname,
             drawnAt: Date.now(),
             round: nextRound,
+            poolLabel: poolLabelSnapshot,
           },
         }).catch(() => {});
       }
@@ -148,7 +247,7 @@ export function ClassroomGamesModal({
             <div>
               <h2 className="text-base font-extrabold">課堂抽籤與即時搶答</h2>
               <p className="text-[11px] text-indigo-200">
-                全班目前共 {participants.length} 位參與者 · 結果即時同步至 /live 大屏
+                抽籤有回答 +{POINTS_PER_DRAW_ANSWER} 分 · 搶答成功 +{POINTS_PER_BUZZER_WIN} 分
               </p>
             </div>
           </div>
@@ -186,7 +285,7 @@ export function ClassroomGamesModal({
               }`}
             >
               <Zap className="h-4 w-4" />
-              全班即時搶答
+              全班即時搶答（+{POINTS_PER_BUZZER_WIN}）
               {buzzer && buzzer.status !== "closed" && (
                 <span className="h-2 w-2 animate-pulse rounded-full bg-rose-500" />
               )}
@@ -203,7 +302,101 @@ export function ClassroomGamesModal({
           )}
 
           {tab === "draw" ? (
-            <div className="space-y-4">
+            <div className="space-y-3.5">
+              {/* Draw Pool Selector: All / Correct / Wrong */}
+              <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                <p className="text-[11px] font-bold text-slate-600">
+                  選擇抽籤名單來源：
+                </p>
+                <div className="grid grid-cols-3 gap-1.5 text-xs font-extrabold">
+                  <button
+                    type="button"
+                    onClick={() => setDrawPoolMode("all")}
+                    className={`flex flex-col items-center justify-center gap-0.5 rounded-xl border py-2 transition ${
+                      drawPoolMode === "all"
+                        ? "border-indigo-500 bg-indigo-600 text-white shadow-sm"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span className="flex items-center gap-1">
+                      <Users className="h-3.5 w-3.5" />
+                      全體抽籤
+                    </span>
+                    <span className="text-[10px] opacity-85">
+                      {participants.length} 人
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDrawPoolMode("correct")}
+                    className={`flex flex-col items-center justify-center gap-0.5 rounded-xl border py-2 transition ${
+                      drawPoolMode === "correct"
+                        ? "border-emerald-500 bg-emerald-600 text-white shadow-sm"
+                        : "border-slate-200 bg-white text-emerald-700 hover:bg-emerald-50"
+                    }`}
+                  >
+                    <span className="flex items-center gap-1">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      答對的抽籤
+                    </span>
+                    <span className="text-[10px] opacity-85">
+                      {choiceActivities.length > 0
+                        ? `${correctCandidates.length} 人`
+                        : "尚無正解題"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDrawPoolMode("wrong")}
+                    className={`flex flex-col items-center justify-center gap-0.5 rounded-xl border py-2 transition ${
+                      drawPoolMode === "wrong"
+                        ? "border-rose-500 bg-rose-600 text-white shadow-sm"
+                        : "border-slate-200 bg-white text-rose-700 hover:bg-rose-50"
+                    }`}
+                  >
+                    <span className="flex items-center gap-1">
+                      <XCircle className="h-3.5 w-3.5" />
+                      答錯的抽籤
+                    </span>
+                    <span className="text-[10px] opacity-85">
+                      {choiceActivities.length > 0
+                        ? `${wrongCandidates.length} 人`
+                        : "尚無正解題"}
+                    </span>
+                  </button>
+                </div>
+
+                {(drawPoolMode === "correct" || drawPoolMode === "wrong") && (
+                  <div className="pt-1">
+                    {choiceActivities.length === 0 ? (
+                      <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
+                        尚未建立「有設定正確答案的選擇題」，請先由工具列「截圖出題 → 選擇題」出題並勾選正確答案。
+                      </p>
+                    ) : (
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="shrink-0 font-bold text-slate-500">
+                          對應題目：
+                        </span>
+                        <select
+                          value={effectiveActivityId}
+                          onChange={(e) => setSelectedActivityId(e.target.value)}
+                          className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500"
+                        >
+                          {choiceActivities.map((act, idx) => (
+                            <option key={act.id} value={act.id}>
+                              {idx === 0 ? "[最新] " : ""}
+                              {act.title}（正解：{act.correctOptions?.join("、")}）
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <label className="flex cursor-pointer items-center gap-1.5 font-bold text-slate-700">
                   <input
@@ -217,7 +410,7 @@ export function ClassroomGamesModal({
 
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-slate-500">
-                    候選：{pool.length} / {participants.length} 人
+                    候選：{pool.length} / {baseCandidates.length} 人
                   </span>
                   {drawnUids.length > 0 && (
                     <button
@@ -233,17 +426,23 @@ export function ClassroomGamesModal({
               </div>
 
               {/* Slot Display */}
-              <div className="flex min-h-[170px] flex-col items-center justify-center rounded-3xl border-2 border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-violet-50 p-6 text-center shadow-inner">
-                {participants.length === 0 ? (
+              <div className="flex min-h-[165px] flex-col items-center justify-center rounded-3xl border-2 border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-violet-50 p-6 text-center shadow-inner">
+                {baseCandidates.length === 0 ? (
                   <div className="text-slate-400">
                     <Users className="mx-auto h-10 w-10 opacity-50" />
                     <p className="mt-2 text-sm font-semibold">
-                      尚無學員加入，請先讓學員掃碼輸入暱稱
+                      {drawPoolMode === "correct"
+                        ? "此選擇題目前還沒有答對的學員"
+                        : drawPoolMode === "wrong"
+                          ? "此選擇題目前還沒有答錯的學員"
+                          : "尚無學員加入，請先讓學員掃碼輸入暱稱"}
                     </p>
                   </div>
                 ) : rolling ? (
                   <div>
-                    <p className="text-xs font-bold text-indigo-500">抽籤滾動中...</p>
+                    <p className="text-xs font-bold text-indigo-500">
+                      正在從「{currentPoolLabel}」抽籤中...
+                    </p>
                     <p className="mt-2 animate-pulse text-4xl font-black text-indigo-700">
                       {rollingName}
                     </p>
@@ -252,7 +451,7 @@ export function ClassroomGamesModal({
                   <div className="space-y-3">
                     <div className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold text-amber-800">
                       <Sparkles className="h-3.5 w-3.5" />
-                      恭喜抽中！
+                      {winnerPoolLabel ? `${winnerPoolLabel} · 恭喜抽中！` : "恭喜抽中！"}
                     </div>
                     <p className="text-4xl font-black text-slate-900">
                       {winner.nickname}
@@ -260,25 +459,33 @@ export function ClassroomGamesModal({
                     <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={() => handleGiveBonus(winner.uid, winner.nickname, 10)}
-                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white shadow hover:bg-emerald-500"
+                        onClick={() =>
+                          handleGiveBonus(
+                            winner.uid,
+                            winner.nickname,
+                            POINTS_PER_DRAW_ANSWER
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow hover:bg-emerald-500"
                       >
                         <Award className="h-3.5 w-3.5" />
-                        幫他加 10 分
+                        有回答 +{POINTS_PER_DRAW_ANSWER} 分
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleGiveBonus(winner.uid, winner.nickname, 20)}
+                        onClick={() =>
+                          handleGiveBonus(winner.uid, winner.nickname, 20)
+                        }
                         className="inline-flex items-center gap-1 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-extrabold text-white shadow hover:bg-amber-400"
                       >
                         <Award className="h-3.5 w-3.5" />
-                        加 20 分
+                        額外 +20 分
                       </button>
                     </div>
                   </div>
                 ) : (
                   <p className="text-sm font-semibold text-slate-400">
-                    點擊下方按鈕隨機抽出一位幸運學員！
+                    點擊下方按鈕，從「{currentPoolLabel}」隨機抽出一位學員！
                   </p>
                 )}
               </div>
@@ -291,7 +498,13 @@ export function ClassroomGamesModal({
                   className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 py-3.5 text-sm font-extrabold text-white shadow-lg transition hover:brightness-110 disabled:opacity-40"
                 >
                   <Dices className="h-5 w-5" />
-                  {rolling ? "抽籤中..." : pool.length === 0 ? "全班皆已抽過（請按重設）" : "🎲 開始抽籤"}
+                  {rolling
+                    ? "抽籤中..."
+                    : pool.length === 0
+                      ? baseCandidates.length === 0
+                        ? "目前名單無候選人"
+                        : "名單皆已抽過（請按重設）"
+                      : "🎲 開始抽籤"}
                 </button>
                 {wall.activeDraw && (
                   <button
@@ -353,22 +566,30 @@ export function ClassroomGamesModal({
                         <button
                           type="button"
                           onClick={() =>
-                            handleGiveBonus(buzzer.winnerUid!, buzzer.winnerName!, 10)
+                            handleGiveBonus(
+                              buzzer.winnerUid!,
+                              buzzer.winnerName!,
+                              POINTS_PER_BUZZER_WIN
+                            )
                           }
-                          className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white shadow hover:bg-emerald-500"
+                          className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-4 py-2 text-xs font-extrabold text-white shadow hover:brightness-110"
                         >
                           <Award className="h-3.5 w-3.5" />
-                          幫他加 10 分
+                          🏆 搶答成功 +{POINTS_PER_BUZZER_WIN} 分
                         </button>
                         <button
                           type="button"
                           onClick={() =>
-                            handleGiveBonus(buzzer.winnerUid!, buzzer.winnerName!, 20)
+                            handleGiveBonus(
+                              buzzer.winnerUid!,
+                              buzzer.winnerName!,
+                              10
+                            )
                           }
-                          className="inline-flex items-center gap-1 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-extrabold text-white shadow hover:bg-amber-400"
+                          className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-extrabold text-emerald-700 hover:bg-emerald-100"
                         >
                           <Award className="h-3.5 w-3.5" />
-                          加 20 分
+                          改加 +10 分
                         </button>
                       </div>
                     )}
@@ -383,7 +604,9 @@ export function ClassroomGamesModal({
                   className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-rose-600 to-orange-500 py-3.5 text-sm font-extrabold text-white shadow-lg transition hover:brightness-110"
                 >
                   <Zap className="h-5 w-5" />
-                  {buzzer && buzzer.status !== "closed" ? "🔄 開始下一輪搶答" : "⚡ 開始搶答！"}
+                  {buzzer && buzzer.status !== "closed"
+                    ? "🔄 開始下一輪搶答"
+                    : "⚡ 開始搶答！"}
                 </button>
                 {buzzer && buzzer.status !== "closed" && (
                   <button

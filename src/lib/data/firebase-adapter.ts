@@ -17,7 +17,14 @@ import {
 } from "firebase/firestore";
 import { getFirebaseDb } from "@/lib/firebase";
 import { generateId, generateWallCode } from "@/lib/utils";
-import { POINTS_PER_DANMAKU, POINTS_PER_POST } from "@/types/wallplus";
+import {
+  POINTS_PER_ACTIVITY,
+  POINTS_PER_CHOICE_CORRECT,
+  POINTS_PER_COMMENT,
+  POINTS_PER_DANMAKU,
+  POINTS_PER_LIKE,
+  POINTS_PER_POST,
+} from "@/types/wallplus";
 import type {
   Comment,
   DanmakuMessage,
@@ -553,6 +560,38 @@ export const firebaseAdapter: WallAdapter = {
       commentCount: increment(1),
     });
     await batch.commit();
+
+    // Auto +10 points for student comment
+    if (input.authorRole === "student") {
+      try {
+        const pRef = doc(db, "walls", wallId, "participants", input.authorUid);
+        const snap = await getDoc(pRef);
+        if (snap.exists()) {
+          await updateDoc(pRef, {
+            nickname: input.authorName,
+            lastActiveAt: now,
+            score: increment(POINTS_PER_COMMENT),
+            commentCount: increment(1),
+          });
+        } else {
+          await setDoc(pRef, {
+            nickname: input.authorName,
+            joinedAt: now,
+            lastActiveAt: now,
+            score: POINTS_PER_COMMENT,
+            postCount: 0,
+            commentCount: 1,
+            likeCount: 0,
+            danmakuCount: 0,
+            activityCount: 0,
+            activityPoints: 0,
+            bonusPoints: 0,
+          });
+        }
+      } catch {
+        // Non-fatal: comment already saved
+      }
+    }
   },
 
   async deleteComment(wallId, postId, commentId) {
@@ -577,20 +616,61 @@ export const firebaseAdapter: WallAdapter = {
     );
   },
 
-  async toggleReaction(wallId, postId, uid, emoji = "❤️") {
+  async toggleReaction(wallId, postId, uid, emoji = "❤️", options) {
     const db = requireDb();
     const refDoc = doc(db, "walls", wallId, "posts", postId, "reactions", uid);
     const postRef = doc(db, "walls", wallId, "posts", postId);
     const existing = await getDoc(refDoc);
+    const now = Date.now();
     const batch = writeBatch(db);
-    if (existing.exists()) {
+    const isRemoving = existing.exists();
+    if (isRemoving) {
       batch.delete(refDoc);
       batch.update(postRef, { likeCount: increment(-1) });
     } else {
-      batch.set(refDoc, { emoji, createdAt: Date.now() });
+      batch.set(refDoc, { emoji, createdAt: now });
       batch.update(postRef, { likeCount: increment(1) });
     }
     await batch.commit();
+
+    // Auto +5 points on student like (-5 on unlike to prevent point farming)
+    if (options?.awardPoints) {
+      try {
+        const pRef = doc(db, "walls", wallId, "participants", uid);
+        const snap = await getDoc(pRef);
+        if (snap.exists()) {
+          const cur = snap.data() as Participant;
+          const curScore = cur.score || 0;
+          const curLikes = cur.likeCount || 0;
+          const nextScore = Math.max(
+            0,
+            curScore + (isRemoving ? -POINTS_PER_LIKE : POINTS_PER_LIKE)
+          );
+          const nextLikes = Math.max(0, curLikes + (isRemoving ? -1 : 1));
+          await updateDoc(pRef, {
+            lastActiveAt: now,
+            score: nextScore,
+            likeCount: nextLikes,
+          });
+        } else if (!isRemoving) {
+          await setDoc(pRef, {
+            nickname: options.nickname || "學員",
+            joinedAt: now,
+            lastActiveAt: now,
+            score: POINTS_PER_LIKE,
+            postCount: 0,
+            commentCount: 0,
+            likeCount: 1,
+            danmakuCount: 0,
+            activityCount: 0,
+            activityPoints: 0,
+            bonusPoints: 0,
+          });
+        }
+      } catch {
+        // Non-fatal
+      }
+    }
   },
 
   subscribePollVotes(wallId, postId, cb) {
@@ -935,13 +1015,82 @@ export const firebaseAdapter: WallAdapter = {
     return result;
   },
 
-  async submitActivityResponse(wallId, activityId, response) {
+  async submitActivityResponse(wallId, activityId, response, options) {
     const db = requireDb();
     const { uid, ...rest } = response;
+    const now = Date.now();
+    const respRef = doc(db, "walls", wallId, "activities", activityId, "responses", uid);
+
+    let prevAwarded = 0;
+    let isFirstResponse = true;
+    const shouldAward = options?.awardPoints !== false;
+
+    if (shouldAward) {
+      try {
+        const existingSnap = await getDoc(respRef);
+        if (existingSnap.exists()) {
+          isFirstResponse = false;
+          const prevData = existingSnap.data() as Partial<LiveActivityResponse>;
+          prevAwarded = prevData.awardedPoints || 0;
+        }
+      } catch {
+        // ignore read failure
+      }
+    }
+
+    const targetPoints = shouldAward
+      ? response.isCorrect === true
+        ? POINTS_PER_CHOICE_CORRECT
+        : POINTS_PER_ACTIVITY
+      : 0;
+
     await setDoc(
-      doc(db, "walls", wallId, "activities", activityId, "responses", uid),
-      stripUndefined({ ...rest, updatedAt: Date.now() } as Record<string, unknown>)
+      respRef,
+      stripUndefined({
+        ...rest,
+        awardedPoints: shouldAward ? targetPoints : undefined,
+        updatedAt: now,
+      } as Record<string, unknown>)
     );
+
+    if (shouldAward) {
+      const delta = targetPoints - prevAwarded;
+      if (delta !== 0 || isFirstResponse) {
+        try {
+          const pRef = doc(db, "walls", wallId, "participants", uid);
+          const pSnap = await getDoc(pRef);
+          if (pSnap.exists()) {
+            const cur = pSnap.data() as Participant;
+            const nextScore = Math.max(0, (cur.score || 0) + delta);
+            const nextActPts = Math.max(0, (cur.activityPoints || 0) + delta);
+            const nextActCount = (cur.activityCount || 0) + (isFirstResponse ? 1 : 0);
+            await updateDoc(pRef, {
+              nickname: response.authorName || cur.nickname,
+              lastActiveAt: now,
+              score: nextScore,
+              activityCount: nextActCount,
+              activityPoints: nextActPts,
+            });
+          } else {
+            await setDoc(pRef, {
+              nickname: response.authorName || "學員",
+              joinedAt: now,
+              lastActiveAt: now,
+              score: targetPoints,
+              postCount: 0,
+              commentCount: 0,
+              likeCount: 0,
+              danmakuCount: 0,
+              activityCount: 1,
+              activityPoints: targetPoints,
+              bonusPoints: 0,
+            });
+          }
+        } catch {
+          // Non-fatal: response already saved
+        }
+      }
+    }
   },
 
   subscribeDanmaku(wallId, cb, limitCount = 60) {
