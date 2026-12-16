@@ -1,0 +1,42 @@
+{
+  "name": "wallplus-overlay",
+  "version": "1.0.0",
+  "author": "莊惠如",
+  "description": "Wallplus 透明彈幕桌面小幫手 — 播放 PowerPoint 簡報時直接透明飄彈幕與顯示迷你 QR Code",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "app.wallplus.overlay",
+    "productName": "Wallplus-透明彈幕小幫手",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "launcher.html",
+      "icon.ico",
+      "icon.png"
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "icon.ico"
+    },
+    "portable": {
+      "artifactName": "Wallplus-透明彈幕小幫手.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  }
+}

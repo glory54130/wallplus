@@ -46,3 +46,8 @@ next-env.d.ts
 # local dev uploads & personal notes
 /public/uploads/
 supabase pw.txt
+
+# Desktop overlay build artifacts
+desktop-overlay/node_modules/
+desktop-overlay/dist/
+

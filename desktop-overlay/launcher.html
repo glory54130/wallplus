@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wallplus 透明彈幕小幫手</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+      background: linear-gradient(145deg, #0f172a 0%, #1e1b4b 55%, #0f172a 100%);
+      color: #f8fafc;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 22px;
+      user-select: none;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .logo {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: #ffffff;
+      padding: 4px;
+      box-shadow: 0 4px 16px rgba(99, 102, 241, 0.35);
+    }
+    h1 { font-size: 18px; font-weight: 900; letter-spacing: -0.02em; }
+    .subtitle { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    .card {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 16px;
+      padding: 16px;
+      margin-top: 14px;
+    }
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: #cbd5e1;
+      margin-bottom: 6px;
+    }
+    input {
+      width: 100%;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(15, 23, 42, 0.85);
+      color: #ffffff;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 15px;
+      font-weight: 700;
+      outline: none;
+    }
+    input:focus {
+      border-color: #818cf8;
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25);
+    }
+    .recent {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .chip {
+      border: 1px solid rgba(129, 140, 248, 0.4);
+      background: rgba(99, 102, 241, 0.18);
+      color: #e0e7ff;
+      border-radius: 9999px;
+      padding: 3px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .chip:hover { background: rgba(99, 102, 241, 0.35); }
+    .btn {
+      margin-top: 14px;
+      width: 100%;
+      border: none;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 14px;
+      font-weight: 800;
+      color: #ffffff;
+      background: linear-gradient(90deg, #6366f1 0%, #8b5cf6 50%, #ec4899 100%);
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(99, 102, 241, 0.35);
+    }
+    .btn:hover { filter: brightness(1.08); }
+    .err {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #fda4af;
+      font-weight: 600;
+      min-height: 16px;
+    }
+    .tips {
+      margin-top: 12px;
+      font-size: 11px;
+      line-height: 1.6;
+      color: #94a3b8;
+    }
+    .tips b { color: #e2e8f0; }
+  </style>
+</head>
+<body>
+  <div>
+    <div class="header">
+      <img src="icon.png" alt="Wallplus" class="logo" />
+      <div>
+        <h1>Wallplus 透明彈幕小幫手</h1>
+        <p class="subtitle">播放 PowerPoint 時直接透明飄彈幕，不擋簡報！</p>
+      </div>
+    </div>
+
+    <form id="form" class="card">
+      <label for="wallInput">輸入課堂代碼或貼上 Wallplus 網址</label>
+      <input
+        id="wallInput"
+        type="text"
+        placeholder="例如：WP3A7K 或 https://wallplus.vercel.app/wall/WP3A7K"
+        autocomplete="off"
+        autofocus
+      />
+      <div id="recent" class="recent"></div>
+      <div id="err" class="err"></div>
+      <button type="submit" class="btn">🚀 啟動透明彈幕覆蓋層</button>
+    </form>
+  </div>
+
+  <div class="tips">
+    • <b>平時不擋簡報</b>：僅在角落顯示可拖曳的迷你 QR Code，其餘畫面滑鼠完全穿透<br />
+    • <b>透明飛彈幕</b>：學員發問時直接透明飄過 PowerPoint 全螢幕放映畫面<br />
+    • 右下角系統匣 <b>W+</b> 圖示可隨時切換課堂、暫時隱藏或關閉
+  </div>
+
+  <script>
+    const STORAGE_KEY = "wallplus_recent_walls";
+    const inputEl = document.getElementById("wallInput");
+    const recentEl = document.getElementById("recent");
+    const errEl = document.getElementById("err");
+
+    function loadRecent() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      } catch {
+        return [];
+      }
+    }
+
+    function saveRecent(code) {
+      const list = [code, ...loadRecent().filter((c) => c !== code)].slice(0, 5);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    }
+
+    function renderRecent() {
+      const list = loadRecent();
+      recentEl.innerHTML = "";
+      list.forEach((code) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chip";
+        btn.textContent = code;
+        btn.onclick = () => {
+          inputEl.value = code;
+          launch(code);
+        };
+        recentEl.appendChild(btn);
+      });
+    }
+
+    function parseInput(raw) {
+      const text = (raw || "").trim();
+      if (!text) return null;
+      // Full URL?
+      if (/^https?:\/\//i.test(text)) {
+        try {
+          const u = new URL(text);
+          const m = u.pathname.match(/\/(?:wall|w)\/([a-zA-Z0-9_-]+)/);
+          if (m && m[1]) {
+            return { wallId: m[1], baseUrl: u.origin };
+          }
+        } catch {
+          return null;
+        }
+        return null;
+      }
+      // Bare wall code (e.g. WP3A7K)
+      const cleaned = text.replace(/[^a-zA-Z0-9_-]/g, "");
+      if (cleaned.length < 3) return null;
+      return { wallId: cleaned, baseUrl: "https://wallplus.vercel.app" };
+    }
+
+    function launch(raw) {
+      errEl.textContent = "";
+      const parsed = parseInput(raw);
+      if (!parsed) {
+        errEl.textContent = "請輸入正確的課堂代碼（例如 WP3A7K）或 Wallplus 網址";
+        return;
+      }
+      saveRecent(parsed.wallId);
+      window.wallplusOverlay.startOverlay(parsed.wallId, parsed.baseUrl);
+    }
+
+    document.getElementById("form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      launch(inputEl.value);
+    });
+
+    const recent = loadRecent();
+    if (recent.length > 0) {
+      inputEl.value = recent[0];
+    }
+    renderRecent();
+  </script>
+</body>
+</html>
