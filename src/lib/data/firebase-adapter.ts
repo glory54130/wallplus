@@ -507,6 +507,19 @@ export const firebaseAdapter: WallAdapter = {
     await deleteDoc(doc(db, "walls", wallId, "posts", postId));
   },
 
+  async reorderPostsInSection(wallId, orderedPostIds) {
+    const db = requireDb();
+    const batch = writeBatch(db);
+    const now = Date.now();
+    orderedPostIds.forEach((postId, idx) => {
+      batch.update(doc(db, "walls", wallId, "posts", postId), {
+        order: idx,
+        updatedAt: now,
+      });
+    });
+    await batch.commit();
+  },
+
   subscribeComments(wallId, postId, cb) {
     const db = requireDb();
     const q = query(

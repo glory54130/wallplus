@@ -62,6 +62,7 @@ rules_version = '2';
 //   - body: string (required, 0..5000 chars)
 //   - color: string (required, 'white' | 'rose' | 'amber' | 'emerald' | 'sky' | 'violet')
 //   - pinned: bool (required, must be false on student create, immutable for students)
+//   - order: number (optional, 0..100000, instructor-only; forbidden on student create, immutable for students)
 //   - attachment: map (optional, bounded PostAttachment schema)
 //   - poll: map (optional, bounded PollData schema)
 //   - likeCount: int (required, >= 0, must be 0 on student create)
@@ -429,7 +430,7 @@ service cloud.firestore {
     function isValidPost(data, wallId) {
       let allowed = [
         'wallId', 'sectionId', 'authorUid', 'authorName', 'authorRole',
-        'title', 'body', 'color', 'pinned', 'attachment', 'poll',
+        'title', 'body', 'color', 'pinned', 'order', 'attachment', 'poll',
         'likeCount', 'commentCount', 'createdAt', 'updatedAt'
       ];
       let required = [
@@ -448,6 +449,7 @@ service cloud.firestore {
              data.body is string && data.body.size() <= 5000 &&
              data.color in ['white', 'rose', 'amber', 'emerald', 'sky', 'violet'] &&
              data.pinned is bool &&
+             (!('order' in data) || (data.order is number && data.order >= 0 && data.order <= 100000)) &&
              (!('attachment' in data) || isValidAttachment(data.attachment)) &&
              (!('poll' in data) || isValidPoll(data.poll)) &&
              data.likeCount is int && data.likeCount >= 0 &&
@@ -746,6 +748,7 @@ service cloud.firestore {
                             request.resource.data.authorUid == request.auth.uid &&
                             request.resource.data.authorRole == 'student' &&
                             request.resource.data.pinned == false &&
+                            !('order' in request.resource.data) &&
                             request.resource.data.likeCount == 0 &&
                             request.resource.data.commentCount == 0 &&
                             isWallActive(wallId) &&
@@ -763,7 +766,7 @@ service cloud.firestore {
                               'title', 'body', 'color', 'sectionId', 'attachment', 'poll', 'updatedAt'
                             ]) &&
                             areImmutableFieldsUnchanged([
-                              'authorUid', 'authorRole', 'authorName', 'pinned',
+                              'authorUid', 'authorRole', 'authorName', 'pinned', 'order',
                               'wallId', 'createdAt', 'likeCount', 'commentCount'
                             ]) &&
                             (request.resource.data.sectionId == resource.data.sectionId ||

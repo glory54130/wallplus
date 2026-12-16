@@ -75,6 +75,8 @@ export default function WallBoardPage() {
   const [danmaku, setDanmaku] = useState<DanmakuMessage[]>([]);
   const [showLiveStudio, setShowLiveStudio] = useState(false);
   const [showDanmakuDrawer, setShowDanmakuDrawer] = useState(false);
+  const [unreadDanmakuCount, setUnreadDanmakuCount] = useState(0);
+  const seenDanmakuCountRef = useRef<number | null>(null);
   const [showDanmakuOverlay, setShowDanmakuOverlay] = useState(true);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showGamesModal, setShowGamesModal] = useState(false);
@@ -145,6 +147,25 @@ export default function WallBoardPage() {
     if (!isInstructor && !showDanmakuDrawer && !showDanmakuOverlay && !isPipOpen && !notifyEnabled) return;
     return svc.subscribeDanmaku(wallId, setDanmaku, 60);
   }, [svc, wallId, isInstructor, showDanmakuDrawer, showDanmakuOverlay, isPipOpen, notifyEnabled]);
+
+  // Track unread new danmaku questions for the notification bell red badge
+  useEffect(() => {
+    if (showDanmakuDrawer) {
+      seenDanmakuCountRef.current = danmaku.length;
+      setUnreadDanmakuCount(0);
+      return;
+    }
+    if (seenDanmakuCountRef.current === null) {
+      seenDanmakuCountRef.current = danmaku.length;
+      return;
+    }
+    if (danmaku.length > seenDanmakuCountRef.current) {
+      setUnreadDanmakuCount(danmaku.length - seenDanmakuCountRef.current);
+    } else if (danmaku.length < seenDanmakuCountRef.current) {
+      seenDanmakuCountRef.current = danmaku.length;
+      setUnreadDanmakuCount(0);
+    }
+  }, [danmaku.length, showDanmakuDrawer]);
 
   // Default students to non-flying danmaku overlay on first load for low Firestore reads (can enable in drawer anytime)
   useEffect(() => {
@@ -565,8 +586,13 @@ export default function WallBoardPage() {
           onPreviewStudent={() => setPreviewAsStudent(true)}
           onOpenLiveStudio={() => setShowLiveStudio(true)}
           hasActiveActivity={Boolean(activeLiveActivity)}
-          onOpenDanmakuDrawer={() => setShowDanmakuDrawer(true)}
+          onOpenDanmakuDrawer={() => {
+            setShowDanmakuDrawer(true);
+            setUnreadDanmakuCount(0);
+            seenDanmakuCountRef.current = danmaku.length;
+          }}
           danmakuCount={danmaku.length}
+          unreadDanmakuCount={unreadDanmakuCount}
           onToggleDanmakuNotify={toggleNotify}
           isDanmakuNotifyEnabled={notifyEnabled}
           onOpenGames={() => setShowGamesModal(true)}
@@ -769,6 +795,12 @@ export default function WallBoardPage() {
               setComposerState({ section, editingPost: post })
             }
             onMovePost={handleMovePost}
+            onReorderPostsInSection={
+              isInstructor
+                ? (_secId, orderedPostIds) =>
+                    svc.reorderPostsInSection(wall.id, orderedPostIds)
+                : undefined
+            }
             onDragStartPost={(postId) => {
               draggingSectionRef.current = null;
               draggingPostRef.current = postId;

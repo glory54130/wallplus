@@ -747,6 +747,19 @@ export const localAdapter: WallAdapter = {
     });
   },
 
+  async reorderPostsInSection(wallId, orderedPostIds) {
+    const s = loadState();
+    const orderMap = new Map(orderedPostIds.map((id, idx) => [id, idx]));
+    const now = Date.now();
+    const nextPosts = (s.posts[wallId] || []).map((p) =>
+      orderMap.has(p.id) ? { ...p, order: orderMap.get(p.id)!, updatedAt: now } : p
+    );
+    saveState({
+      ...s,
+      posts: { ...s.posts, [wallId]: nextPosts },
+    });
+  },
+
   subscribeComments(wallId, postId, cb) {
     return subscribe(() => {
       const s = loadState();

@@ -43,6 +43,7 @@ export interface UpdatePostInput {
   body?: string;
   color?: CardColorId;
   pinned?: boolean;
+  order?: number;
   sectionId?: string;
   attachment?: PostAttachment;
   poll?: PollData;
@@ -115,6 +116,7 @@ export interface WallAdapter {
   subscribePosts(wallId: string, cb: (posts: Post[]) => void): Unsubscribe;
   createPost(input: CreatePostInput): Promise<Post>;
   updatePost(wallId: string, postId: string, patch: UpdatePostInput): Promise<void>;
+  reorderPostsInSection(wallId: string, orderedPostIds: string[]): Promise<void>;
   deletePost(wallId: string, postId: string): Promise<void>;
 
   // Comments

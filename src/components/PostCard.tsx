@@ -2,7 +2,9 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import {
+  ArrowDown,
   ArrowRightLeft,
+  ArrowUp,
   Check,
   Heart,
   MessageCircle,
@@ -33,6 +35,10 @@ interface PostCardProps {
   movableSections?: Section[];
   onEdit: (post: Post) => void;
   onMovePost?: (postId: string, targetSectionId: string) => void;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
+  onMovePostOrder?: (postId: string, direction: "up" | "down") => void;
+  onDropPostOnCard?: (sourcePostId: string, targetPostId: string) => void;
   onDragStartPost?: (postId: string) => void;
   onDragEndPost?: () => void;
   onRequireJoin: () => void;
@@ -48,6 +54,10 @@ export function PostCard({
   movableSections = [],
   onEdit,
   onMovePost,
+  canMoveUp = false,
+  canMoveDown = false,
+  onMovePostOrder,
+  onDropPostOnCard,
   onDragStartPost,
   onDragEndPost,
   onRequireJoin,
@@ -60,6 +70,7 @@ export function PostCard({
   const [pollVotes, setPollVotes] = useState<PollVote[]>([]);
   const [showComments, setShowComments] = useState(false);
   const [moveMenuOpen, setMoveMenuOpen] = useState(false);
+  const [isDragOverCard, setIsDragOverCard] = useState(false);
   const moveMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -183,25 +194,54 @@ export function PostCard({
 
   const otherMoveTargets = movableSections.filter((s) => s.id !== post.sectionId);
   const canMoveCard = Boolean(canModify && onMovePost && otherMoveTargets.length > 0);
+  const canDragCard = canMoveCard || Boolean(isInstructor && onDropPostOnCard);
 
   return (
     <article
-      draggable={canMoveCard}
+      draggable={canDragCard}
       onDragStart={(e) => {
-        if (!canMoveCard) return;
+        if (!canDragCard) return;
         e.stopPropagation();
         e.dataTransfer.effectAllowed = "move";
         e.dataTransfer.setData("application/x-wallplus-post", post.id);
         e.dataTransfer.setData("text/plain", `wallplus-post:${post.id}`);
         onDragStartPost?.(post.id);
       }}
-      onDragEnd={(e) => {
-        if (!canMoveCard) return;
+      onDragOver={(e) => {
+        if (!isInstructor || !onDropPostOnCard) return;
+        if (!e.dataTransfer.types.includes("application/x-wallplus-post")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        if (!isDragOverCard) setIsDragOverCard(true);
+      }}
+      onDragLeave={() => {
+        if (isDragOverCard) setIsDragOverCard(false);
+      }}
+      onDrop={(e) => {
+        if (!isInstructor || !onDropPostOnCard) return;
+        const customPostId = e.dataTransfer.getData("application/x-wallplus-post");
+        const plain = e.dataTransfer.getData("text/plain");
+        const sourceId =
+          customPostId ||
+          (plain.startsWith("wallplus-post:")
+            ? plain.slice("wallplus-post:".length)
+            : "");
+        setIsDragOverCard(false);
+        if (!sourceId || sourceId === post.id) return;
+        e.preventDefault();
         e.stopPropagation();
+        onDropPostOnCard(sourceId, post.id);
+      }}
+      onDragEnd={(e) => {
+        if (!canDragCard) return;
+        e.stopPropagation();
+        setIsDragOverCard(false);
         onDragEndPost?.();
       }}
       className={`group relative rounded-lg border p-2 shadow-sm transition hover:shadow-md max-[480px]:rounded-xl max-[480px]:p-3.5 ${
-        canMoveCard ? "cursor-grab active:cursor-grabbing" : ""
+        canDragCard ? "cursor-grab active:cursor-grabbing" : ""
+      } ${
+        isDragOverCard ? "ring-2 ring-indigo-500 ring-offset-1" : ""
       } ${colorStyle.bg} ${colorStyle.border}`}
     >
       {/* Card Header: Author + Actions (compact-column safe) */}
@@ -243,6 +283,28 @@ export function PostCard({
 
         {(canModify || isInstructor) && (
           <div className="flex shrink-0 items-center opacity-80 transition group-hover:opacity-100">
+            {isInstructor && onMovePostOrder && (canMoveUp || canMoveDown) && (
+              <>
+                <button
+                  type="button"
+                  disabled={!canMoveUp}
+                  onClick={() => onMovePostOrder(post.id, "up")}
+                  className="rounded p-0.5 text-slate-400 transition hover:bg-indigo-100 hover:text-indigo-700 disabled:opacity-25"
+                  title="上移貼文順序（也可直接拖曳到其他卡片上）"
+                >
+                  <ArrowUp className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!canMoveDown}
+                  onClick={() => onMovePostOrder(post.id, "down")}
+                  className="rounded p-0.5 text-slate-400 transition hover:bg-indigo-100 hover:text-indigo-700 disabled:opacity-25"
+                  title="下移貼文順序（也可直接拖曳到其他卡片上）"
+                >
+                  <ArrowDown className="h-3 w-3" />
+                </button>
+              </>
+            )}
             {isInstructor && (
               <button
                 type="button"

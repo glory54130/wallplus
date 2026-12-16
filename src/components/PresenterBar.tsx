@@ -52,6 +52,7 @@ interface PresenterBarProps {
   hasActiveActivity?: boolean;
   onOpenDanmakuDrawer?: () => void;
   danmakuCount?: number;
+  unreadDanmakuCount?: number;
   onToggleDanmakuNotify?: () => void;
   isDanmakuNotifyEnabled?: boolean;
   onOpenGames?: () => void;
@@ -79,6 +80,7 @@ export function PresenterBar({
   hasActiveActivity = false,
   onOpenDanmakuDrawer,
   danmakuCount = 0,
+  unreadDanmakuCount = 0,
   onToggleDanmakuNotify,
   isDanmakuNotifyEnabled = false,
   onOpenGames,
@@ -185,20 +187,29 @@ export function PresenterBar({
             {onToggleDanmakuNotify && (
               <button
                 type="button"
-                onClick={onToggleDanmakuNotify}
-                className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                onClick={
+                  isDanmakuNotifyEnabled && unreadDanmakuCount > 0 && onOpenDanmakuDrawer
+                    ? onOpenDanmakuDrawer
+                    : onToggleDanmakuNotify
+                }
+                className={`relative flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
                   isDanmakuNotifyEnabled
                     ? "bg-emerald-600 text-white ring-2 ring-emerald-300/60"
                     : "border border-cyan-400/35 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25"
                 }`}
-                title="開啟背景系統通知：播放 PowerPoint 或縮小視窗時，學員發問才會在螢幕右下角彈出提醒，完全不擋簡報！"
+                title="開啟背景系統通知：播放 PowerPoint 或縮小視窗時，學員發問會在右下角彈出提醒；有新提問時顯示紅點，點擊直接查看！"
               >
                 {isDanmakuNotifyEnabled ? (
-                  <BellRing className="h-3.5 w-3.5" />
+                  <BellRing className={`h-3.5 w-3.5 ${unreadDanmakuCount > 0 ? "animate-bounce" : ""}`} />
                 ) : (
                   <Bell className="h-3.5 w-3.5" />
                 )}
                 {isDanmakuNotifyEnabled ? "提問通知中" : "提問通知"}
+                {unreadDanmakuCount > 0 && (
+                  <span className="ml-0.5 inline-flex items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.2 text-[10px] font-black text-white shadow">
+                    +{unreadDanmakuCount}
+                  </span>
+                )}
               </button>
             )}
 

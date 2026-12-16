@@ -36,6 +36,7 @@ interface SectionColumnProps {
   onAddPost: (section: Section) => void;
   onEditPost: (post: Post, section: Section) => void;
   onMovePost?: (postId: string, targetSectionId: string) => void;
+  onReorderPostsInSection?: (sectionId: string, orderedPostIds: string[]) => void;
   onDragStartPost?: (postId: string) => void;
   onDragEndPost?: () => void;
   onDragOverPostOnSection?: (sectionId: string) => void;
@@ -73,6 +74,7 @@ export function SectionColumn({
   onAddPost,
   onEditPost,
   onMovePost,
+  onReorderPostsInSection,
   onDragStartPost,
   onDragEndPost,
   onDragOverPostOnSection,
@@ -104,10 +106,54 @@ export function SectionColumn({
 
   const sortedPosts = [...posts].sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    const aHasOrder = typeof a.order === "number";
+    const bHasOrder = typeof b.order === "number";
+    if (aHasOrder && bHasOrder && a.order !== b.order) {
+      return a.order! - b.order!;
+    }
+    if (aHasOrder !== bHasOrder) {
+      // Newly added unordered posts appear at the top in "newest" mode, bottom in "oldest" mode
+      if (postSortOrder === "oldest") return aHasOrder ? -1 : 1;
+      return aHasOrder ? 1 : -1;
+    }
     return postSortOrder === "oldest"
       ? a.createdAt - b.createdAt
       : b.createdAt - a.createdAt;
   });
+
+  const handleMovePostOrder = (postId: string, direction: "up" | "down") => {
+    if (!isInstructor || !onReorderPostsInSection) return;
+    const idx = sortedPosts.findIndex((p) => p.id === postId);
+    if (idx < 0) return;
+    const targetIdx = direction === "up" ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= sortedPosts.length) return;
+    if (sortedPosts[idx].pinned !== sortedPosts[targetIdx].pinned) return;
+    const next = [...sortedPosts];
+    [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+    onReorderPostsInSection(
+      section.id,
+      next.map((p) => p.id)
+    );
+  };
+
+  const handleDropPostOnCard = (sourcePostId: string, targetPostId: string) => {
+    if (!isInstructor) return;
+    const sourceIdx = sortedPosts.findIndex((p) => p.id === sourcePostId);
+    const targetIdx = sortedPosts.findIndex((p) => p.id === targetPostId);
+    if (sourceIdx >= 0 && targetIdx >= 0 && onReorderPostsInSection) {
+      if (sourceIdx === targetIdx) return;
+      const next = [...sortedPosts];
+      const [moved] = next.splice(sourceIdx, 1);
+      next.splice(targetIdx, 0, moved);
+      onReorderPostsInSection(
+        section.id,
+        next.map((p) => p.id)
+      );
+      return;
+    }
+    // Source card came from another section -> move it into this section
+    onDropPostOnSection?.(section.id, sourcePostId);
+  };
 
   const isHidden = section.visibility === "hidden";
   const isLocked = section.visibility === "locked" || wallStatus === "dismissed";
@@ -467,23 +513,34 @@ export function SectionColumn({
 
       {/* Posts Stack */}
       <div className="wall-scroll flex-1 space-y-2.5 overflow-y-auto pr-0.5 max-h-[calc(100dvh-200px)] max-[480px]:space-y-3 max-[480px]:max-h-[calc(100dvh-235px)]">
-        {sortedPosts.map((post) => (
-          <PostCard
-            key={post.id}
-            wallId={wallId}
-            wallStatus={wallStatus}
-            post={post}
-            currentUid={currentUid}
-            currentName={currentName}
-            isInstructor={isInstructor}
-            movableSections={movableSections}
-            onEdit={(p) => onEditPost(p, section)}
-            onMovePost={onMovePost}
-            onDragStartPost={onDragStartPost}
-            onDragEndPost={onDragEndPost}
-            onRequireJoin={onRequireJoin}
-          />
-        ))}
+        {sortedPosts.map((post, postIdx) => {
+          const prevPost = postIdx > 0 ? sortedPosts[postIdx - 1] : null;
+          const nextPost =
+            postIdx < sortedPosts.length - 1 ? sortedPosts[postIdx + 1] : null;
+          const canMoveUp = Boolean(prevPost && prevPost.pinned === post.pinned);
+          const canMoveDown = Boolean(nextPost && nextPost.pinned === post.pinned);
+          return (
+            <PostCard
+              key={post.id}
+              wallId={wallId}
+              wallStatus={wallStatus}
+              post={post}
+              currentUid={currentUid}
+              currentName={currentName}
+              isInstructor={isInstructor}
+              movableSections={movableSections}
+              onEdit={(p) => onEditPost(p, section)}
+              onMovePost={onMovePost}
+              canMoveUp={canMoveUp}
+              canMoveDown={canMoveDown}
+              onMovePostOrder={isInstructor ? handleMovePostOrder : undefined}
+              onDropPostOnCard={isInstructor ? handleDropPostOnCard : undefined}
+              onDragStartPost={onDragStartPost}
+              onDragEndPost={onDragEndPost}
+              onRequireJoin={onRequireJoin}
+            />
+          );
+        })}
       </div>
     </section>
   );

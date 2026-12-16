@@ -200,6 +200,7 @@ export interface Post {
   body: string;
   color: CardColorId;
   pinned: boolean;
+  order?: number;
   attachment?: PostAttachment;
   poll?: PollData;
   likeCount: number;
