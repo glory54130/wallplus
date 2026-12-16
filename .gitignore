@@ -51,3 +51,5 @@ supabase pw.txt
 desktop-overlay/node_modules/
 desktop-overlay/dist/
 
+desktop-overlay/*.exe
+
