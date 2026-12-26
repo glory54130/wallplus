@@ -84,7 +84,7 @@ rules_version = '2';
 //   - createdAt: number (required, > 0, immutable)
 //
 // Collection: walls/{wallId}/posts/{postId}/pollVotes/{uid}
-//   - optionIds: list (required, 0..20 items)
+//   - optionIds: list (required, 0..10 items, each non-empty string <= 64 chars)
 //   - voterName: string (required, 0..60 chars)
 //   - updatedAt: number (required, > 0)
 //
@@ -116,7 +116,7 @@ rules_version = '2';
 //
 // Collection: walls/{wallId}/activities/{activityId}
 //   - wallId: string (required, == wallId, immutable)
-//   - type: string (required, 'poll' | 'choice' | 'short_answer' | 'rating' | 'hotspot' | 'handwriting')
+//   - type: string (required, 'poll' | 'choice' | 'short_answer' | 'rating' | 'hotspot' | 'handwriting' | 'ordering' | 'drag_drop')
 //   - title: string (required, 0..200 chars)
 //   - status: string (required, 'active' | 'revealed' | 'closed')
 //   - prompt: string (optional, 0..1000 chars)
@@ -125,6 +125,8 @@ rules_version = '2';
 //   - allowMultiple: bool (optional)
 //   - correctOptions: list (optional, <= 10 items)
 //   - ratingMax: int (optional, 5 | 10)
+//   - hasCorrectOrder: bool (optional)
+//   - dragDropConfig: map (optional, bounded DragDropConfig: items 1..20, zones 1..30, reusableItems bool, optional mode 'single' | 'category')
 //   - summary: map (optional, <= 50 keys)
 //   - archivedToSectionId: string | null (optional, <= 120 chars)
 //   - archivedPostId: string | null (optional, <= 120 chars)
@@ -134,6 +136,25 @@ rules_version = '2';
 //   - closedAt: number | null (optional, > 0)
 //   - archivedAt: number | null (optional, > 0)
 //
+// Collection: walls/{wallId}/questionBank/{itemId}  (strictly instructor-only)
+//   - wallId: string (required, == wallId, immutable)
+//   - type: string (required, 'poll' | 'choice' | 'short_answer' | 'rating' | 'hotspot' | 'handwriting' | 'ordering' | 'drag_drop')
+//   - title: string (required, 0..200 chars)
+//   - prompt: string (optional, 0..1000 chars)
+//   - screenshotUrl: string | null (optional, valid URL/path <= 2000 chars)
+//   - options: list (optional, <= 10 items)
+//   - allowMultiple: bool (optional)
+//   - correctOptions: list (optional, <= 10 items)
+//   - ratingMax: int (optional, 5 | 10)
+//   - hasCorrectOrder: bool (optional)
+//   - dragDropConfig: map (optional, bounded DragDropConfig: items 1..20, zones 1..30, reusableItems bool, optional mode 'single' | 'category')
+//   - teacherNote: string (optional, 0..2000 chars)
+//   - order: number (required, >= 0; small index or Date.now() timestamp)
+//   - launchedCount: int (optional, 0..10000)
+//   - lastLaunchedAt: number (optional, > 0)
+//   - createdAt: number (required, > 0, immutable)
+//   - updatedAt: number (required, > 0)
+//
 // Collection: walls/{wallId}/activities/{activityId}/responses/{uid}
 //   - authorName: string (required, 1..40 chars)
 //   - updatedAt: number (required, > 0)
@@ -142,8 +163,9 @@ rules_version = '2';
 //   - rating: number (optional, 1..10)
 //   - point: map (optional, { x: number 0..1, y: number 0..1 })
 //   - drawingUrl: string (optional, valid URL/path <= 2000 chars)
+//   - zoneAssignments: map (optional, <= 30 entries; key string 1..80 chars, value string <= 1000 chars)
 //   - isCorrect: bool (optional)
-//   - awardedPoints: int (optional, 0..40)
+//   - awardedPoints: int (optional, in [0, 10, 20, 40])
 //
 // Collection: walls/{wallId}/danmaku/{msgId}
 //   - wallId: string (required, == wallId, immutable)
@@ -260,6 +282,104 @@ service cloud.firestore {
              isValidOptionItem(list, 9);
     }
 
+    // Loop-less element validation for attachment.urls (max 10 non-empty URLs/paths, <= 2000 chars each)
+    function isValidUrlListItem(list, idx) {
+      return list.size() <= idx ||
+             (list[idx] is string &&
+              list[idx].size() > 0 &&
+              list[idx].size() <= 2000 &&
+              isValidUrlOrPath(list[idx]));
+    }
+
+    function isValidUrlList(list) {
+      return list is list &&
+             list.size() <= 10 &&
+             isValidUrlListItem(list, 0) &&
+             isValidUrlListItem(list, 1) &&
+             isValidUrlListItem(list, 2) &&
+             isValidUrlListItem(list, 3) &&
+             isValidUrlListItem(list, 4) &&
+             isValidUrlListItem(list, 5) &&
+             isValidUrlListItem(list, 6) &&
+             isValidUrlListItem(list, 7) &&
+             isValidUrlListItem(list, 8) &&
+             isValidUrlListItem(list, 9);
+    }
+
+    // Loop-less element validation for PollData.options (2..10 { id, label } maps)
+    function isValidPollOptionItem(list, idx) {
+      return list.size() <= idx ||
+             (list[idx] is map &&
+              list[idx].keys().hasOnly(['id', 'label']) &&
+              list[idx].keys().hasAll(['id', 'label']) &&
+              list[idx].id is string &&
+              list[idx].id.size() > 0 &&
+              list[idx].id.size() <= 64 &&
+              list[idx].label is string &&
+              list[idx].label.size() > 0 &&
+              list[idx].label.size() <= 200);
+    }
+
+    function isValidPollOptionList(list) {
+      return list is list &&
+             list.size() >= 2 &&
+             list.size() <= 10 &&
+             isValidPollOptionItem(list, 0) &&
+             isValidPollOptionItem(list, 1) &&
+             isValidPollOptionItem(list, 2) &&
+             isValidPollOptionItem(list, 3) &&
+             isValidPollOptionItem(list, 4) &&
+             isValidPollOptionItem(list, 5) &&
+             isValidPollOptionItem(list, 6) &&
+             isValidPollOptionItem(list, 7) &&
+             isValidPollOptionItem(list, 8) &&
+             isValidPollOptionItem(list, 9);
+    }
+
+    // Loop-less element validation for bounded string lists (used by pollVote.optionIds & zoneAssignments)
+    function isValidBoundedStrItem(list, idx, minLen, maxLen) {
+      return list.size() <= idx ||
+             (list[idx] is string &&
+              list[idx].size() >= minLen &&
+              list[idx].size() <= maxLen);
+    }
+
+    function isValidBoundedStrList10(list, offset, minLen, maxLen) {
+      return isValidBoundedStrItem(list, offset + 0, minLen, maxLen) &&
+             isValidBoundedStrItem(list, offset + 1, minLen, maxLen) &&
+             isValidBoundedStrItem(list, offset + 2, minLen, maxLen) &&
+             isValidBoundedStrItem(list, offset + 3, minLen, maxLen) &&
+             isValidBoundedStrItem(list, offset + 4, minLen, maxLen) &&
+             isValidBoundedStrItem(list, offset + 5, minLen, maxLen) &&
+             isValidBoundedStrItem(list, offset + 6, minLen, maxLen) &&
+             isValidBoundedStrItem(list, offset + 7, minLen, maxLen) &&
+             isValidBoundedStrItem(list, offset + 8, minLen, maxLen) &&
+             isValidBoundedStrItem(list, offset + 9, minLen, maxLen);
+    }
+
+    function isValidPollVoteOptionIds(list) {
+      return list is list &&
+             list.size() <= 10 &&
+             isValidBoundedStrList10(list, 0, 1, 64);
+    }
+
+    // Guard map type before calling keys()/values(); short-circuit blocks past 10/20 entries
+    function isValidZoneAssignmentsMap(m) {
+      let keys = m.keys();
+      let vals = m.values();
+      return m.size() <= 30 &&
+             isValidBoundedStrList10(keys, 0, 1, 80) &&
+             (m.size() <= 10 || isValidBoundedStrList10(keys, 10, 1, 80)) &&
+             (m.size() <= 20 || isValidBoundedStrList10(keys, 20, 1, 80)) &&
+             isValidBoundedStrList10(vals, 0, 0, 1000) &&
+             (m.size() <= 10 || isValidBoundedStrList10(vals, 10, 0, 1000)) &&
+             (m.size() <= 20 || isValidBoundedStrList10(vals, 20, 0, 1000));
+    }
+
+    function isValidZoneAssignments(m) {
+      return m is map && isValidZoneAssignmentsMap(m);
+    }
+
     function isValidPoint(point) {
       return point is map &&
              point.keys().hasOnly(['x', 'y']) &&
@@ -327,7 +447,19 @@ service cloud.firestore {
                   request.resource.data.buzzer.prompt == '')
                : ('prompt' in request.resource.data.buzzer &&
                   request.resource.data.buzzer.prompt == resource.data.buzzer.prompt)) &&
-             request.resource.data.buzzer.winnerUid == request.auth.uid;
+             request.resource.data.buzzer.winnerUid == request.auth.uid &&
+             // Hardened: enforce non-empty winnerName, monotonic claimedAt, and bounded elapsedMs (<= 1 hour)
+             'winnerName' in request.resource.data.buzzer &&
+             request.resource.data.buzzer.winnerName is string &&
+             request.resource.data.buzzer.winnerName.size() >= 1 &&
+             request.resource.data.buzzer.winnerName.size() <= 40 &&
+             'claimedAt' in request.resource.data.buzzer &&
+             request.resource.data.buzzer.claimedAt is number &&
+             request.resource.data.buzzer.claimedAt >= resource.data.buzzer.startedAt &&
+             'elapsedMs' in request.resource.data.buzzer &&
+             request.resource.data.buzzer.elapsedMs is number &&
+             request.resource.data.buzzer.elapsedMs >= 0 &&
+             request.resource.data.buzzer.elapsedMs <= 3600000;
     }
 
     function isValidWall(data) {
@@ -399,7 +531,8 @@ service cloud.firestore {
              att.keys().hasOnly(allowed) &&
              'type' in att && att.type in validTypes &&
              (!('url' in att) || isValidUrlOrPath(att.url)) &&
-             (!('urls' in att) || (att.urls is list && att.urls.size() <= 20)) &&
+             // Hardened: validate every URL element in album attachments (max 10 items, <= 2000 chars each)
+             (!('urls' in att) || isValidUrlList(att.urls)) &&
              (!('fileName' in att) || (att.fileName is string && att.fileName.size() <= 255)) &&
              (!('mimeType' in att) || (att.mimeType is string && att.mimeType.size() <= 120)) &&
              (!('fileSize' in att) || (att.fileSize is number && att.fileSize >= 0 && att.fileSize <= 52428800)) &&
@@ -409,8 +542,9 @@ service cloud.firestore {
              (!('durationSec' in att) || (att.durationSec is number && att.durationSec >= 0 && att.durationSec <= 185)) &&
              (!('linkedWallId' in att) || (att.linkedWallId is string && att.linkedWallId.size() <= 120)) &&
              (!('linkedWallTitle' in att) || (att.linkedWallTitle is string && att.linkedWallTitle.size() <= 200)) &&
-             (!('youtubeId' in att) || (att.youtubeId is string && att.youtubeId.size() <= 40)) &&
-             (!('gdriveFileId' in att) || (att.gdriveFileId is string && att.gdriveFileId.size() <= 200)) &&
+             // Hardened: strict format checks for embedded YouTube & Google Drive IDs
+             (!('youtubeId' in att) || (att.youtubeId is string && att.youtubeId.matches('^[a-zA-Z0-9_-]{11}$'))) &&
+             (!('gdriveFileId' in att) || (att.gdriveFileId is string && att.gdriveFileId.matches('^[a-zA-Z0-9_-]{10,120}$'))) &&
              (!('lat' in att) || (att.lat is number && att.lat >= -90 && att.lat <= 90)) &&
              (!('lng' in att) || (att.lng is number && att.lng >= -180 && att.lng <= 180)) &&
              (!('placeName' in att) || (att.placeName is string && att.placeName.size() <= 200)) &&
@@ -424,7 +558,8 @@ service cloud.firestore {
              poll.keys().hasAll(allowed) &&
              poll.question is string && poll.question.size() > 0 && poll.question.size() <= 300 &&
              poll.allowMultiple is bool &&
-             poll.options is list && poll.options.size() >= 2 && poll.options.size() <= 20;
+             // Hardened: validate 2..10 options with strict { id, label } schema and length bounds
+             isValidPollOptionList(poll.options);
     }
 
     function isValidPost(data, wallId) {
@@ -460,20 +595,26 @@ service cloud.firestore {
 
     function isValidLikeCounterUpdate(wallId, postId) {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
-      return affected.hasOnly(['likeCount']) &&
+      // Hardened: require active wall AND exact before/after reaction doc transition (prevents replay)
+      return isWallActive(wallId) &&
+             affected.hasOnly(['likeCount']) &&
              request.resource.data.likeCount is int &&
              request.resource.data.likeCount >= 0 &&
              (
                (request.resource.data.likeCount == resource.data.likeCount + 1 &&
+                !exists(/databases/$(database)/documents/walls/$(wallId)/posts/$(postId)/reactions/$(request.auth.uid)) &&
                 existsAfter(/databases/$(database)/documents/walls/$(wallId)/posts/$(postId)/reactions/$(request.auth.uid))) ||
                (request.resource.data.likeCount == resource.data.likeCount - 1 &&
+                exists(/databases/$(database)/documents/walls/$(wallId)/posts/$(postId)/reactions/$(request.auth.uid)) &&
                 !existsAfter(/databases/$(database)/documents/walls/$(wallId)/posts/$(postId)/reactions/$(request.auth.uid)))
              );
     }
 
-    function isValidCommentCounterUpdate() {
+    function isValidCommentCounterUpdate(wallId) {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
-      return affected.hasOnly(['commentCount']) &&
+      // Hardened: require active wall for student comment counter updates
+      return isWallActive(wallId) &&
+             affected.hasOnly(['commentCount']) &&
              request.resource.data.commentCount is int &&
              request.resource.data.commentCount >= 0 &&
              (request.resource.data.commentCount == resource.data.commentCount + 1 ||
@@ -507,7 +648,8 @@ service cloud.firestore {
       let allowed = ['optionIds', 'voterName', 'updatedAt'];
       return hasOnlyAllowedFields(allowed) &&
              hasRequiredFields(allowed) &&
-             data.optionIds is list && data.optionIds.size() <= 20 &&
+             // Hardened: ensure every selected optionId is a non-empty string <= 64 chars (max 10)
+             isValidPollVoteOptionIds(data.optionIds) &&
              data.voterName is string && data.voterName.size() <= 60 &&
              data.updatedAt is number && data.updatedAt > 0;
     }
@@ -615,19 +757,31 @@ service cloud.firestore {
              (!('includeInstructorInsights' in data) || data.includeInstructorInsights is bool);
     }
 
+    function isValidDragDropConfig(cfg) {
+      let allowed = ['items', 'zones', 'reusableItems', 'mode'];
+      let required = ['items', 'zones', 'reusableItems'];
+      return cfg is map &&
+             cfg.keys().hasOnly(allowed) &&
+             cfg.keys().hasAll(required) &&
+             cfg.items is list && cfg.items.size() >= 1 && cfg.items.size() <= 20 &&
+             cfg.zones is list && cfg.zones.size() >= 1 && cfg.zones.size() <= 30 &&
+             cfg.reusableItems is bool &&
+             (!('mode' in cfg) || cfg.mode in ['single', 'category']);
+    }
+
     function isValidActivity(data, wallId) {
       let allowed = [
         'wallId', 'type', 'title', 'status',
         'prompt', 'screenshotUrl', 'options', 'allowMultiple',
-        'correctOptions', 'ratingMax', 'summary',
-        'archivedToSectionId', 'archivedPostId',
+        'correctOptions', 'ratingMax', 'hasCorrectOrder', 'dragDropConfig',
+        'summary', 'archivedToSectionId', 'archivedPostId',
         'createdAt', 'updatedAt', 'revealedAt', 'closedAt', 'archivedAt'
       ];
       let required = ['wallId', 'type', 'title', 'status', 'createdAt'];
       return hasOnlyAllowedFields(allowed) &&
              hasRequiredFields(required) &&
              data.wallId == wallId &&
-             data.type in ['poll', 'choice', 'short_answer', 'rating', 'hotspot', 'handwriting'] &&
+             data.type in ['poll', 'choice', 'short_answer', 'rating', 'hotspot', 'handwriting', 'ordering', 'drag_drop'] &&
              data.title is string && data.title.size() <= 200 &&
              data.status in ['active', 'revealed', 'closed'] &&
              (!('prompt' in data) || (data.prompt is string && data.prompt.size() <= 1000)) &&
@@ -637,6 +791,8 @@ service cloud.firestore {
              (!('allowMultiple' in data) || data.allowMultiple is bool) &&
              (!('correctOptions' in data) || (data.correctOptions is list && data.correctOptions.size() <= 10)) &&
              (!('ratingMax' in data) || (data.ratingMax is int && data.ratingMax in [5, 10])) &&
+             (!('hasCorrectOrder' in data) || data.hasCorrectOrder is bool) &&
+             (!('dragDropConfig' in data) || isValidDragDropConfig(data.dragDropConfig)) &&
              (!('summary' in data) || data.summary == null || (data.summary is map && data.summary.size() <= 50)) &&
              (!('archivedToSectionId' in data) || data.archivedToSectionId == null ||
               (data.archivedToSectionId is string && data.archivedToSectionId.size() <= 120)) &&
@@ -649,10 +805,41 @@ service cloud.firestore {
              (!('archivedAt' in data) || data.archivedAt == null || (data.archivedAt is number && data.archivedAt > 0));
     }
 
+    function isValidQuestionBankItem(data, wallId) {
+      let allowed = [
+        'wallId', 'type', 'title', 'prompt', 'screenshotUrl',
+        'options', 'allowMultiple', 'correctOptions', 'ratingMax',
+        'hasCorrectOrder', 'dragDropConfig', 'teacherNote', 'order',
+        'launchedCount', 'lastLaunchedAt', 'createdAt', 'updatedAt'
+      ];
+      let required = ['wallId', 'type', 'title', 'order', 'createdAt', 'updatedAt'];
+      return hasOnlyAllowedFields(allowed) &&
+             hasRequiredFields(required) &&
+             data.wallId == wallId &&
+             data.type in ['poll', 'choice', 'short_answer', 'rating', 'hotspot', 'handwriting', 'ordering', 'drag_drop'] &&
+             data.title is string && data.title.size() <= 200 &&
+             (!('prompt' in data) || (data.prompt is string && data.prompt.size() <= 1000)) &&
+             (!('screenshotUrl' in data) || data.screenshotUrl == null ||
+              (isValidUrlOrPath(data.screenshotUrl) && data.screenshotUrl.size() <= 2000)) &&
+             (!('options' in data) || (data.options is list && data.options.size() <= 10)) &&
+             (!('allowMultiple' in data) || data.allowMultiple is bool) &&
+             (!('correctOptions' in data) || (data.correctOptions is list && data.correctOptions.size() <= 10)) &&
+             (!('ratingMax' in data) || (data.ratingMax is int && data.ratingMax in [5, 10])) &&
+             (!('hasCorrectOrder' in data) || data.hasCorrectOrder is bool) &&
+             (!('dragDropConfig' in data) || isValidDragDropConfig(data.dragDropConfig)) &&
+             (!('teacherNote' in data) || (data.teacherNote is string && data.teacherNote.size() <= 2000)) &&
+             data.order is number && data.order >= 0 &&
+             (!('launchedCount' in data) || (data.launchedCount is int && data.launchedCount >= 0 && data.launchedCount <= 10000)) &&
+             (!('lastLaunchedAt' in data) || (data.lastLaunchedAt is number && data.lastLaunchedAt > 0)) &&
+             data.createdAt is number && data.createdAt > 0 &&
+             data.updatedAt is number && data.updatedAt > 0;
+    }
+
     function isValidActivityResponse(data) {
       let allowed = [
         'authorName', 'updatedAt', 'selectedOptions', 'text',
-        'rating', 'point', 'drawingUrl', 'isCorrect', 'awardedPoints'
+        'rating', 'point', 'drawingUrl', 'zoneAssignments',
+        'isCorrect', 'awardedPoints'
       ];
       let required = ['authorName', 'updatedAt'];
       return hasOnlyAllowedFields(allowed) &&
@@ -664,8 +851,11 @@ service cloud.firestore {
              (!('rating' in data) || (data.rating is number && data.rating >= 1 && data.rating <= 10)) &&
              (!('point' in data) || isValidPoint(data.point)) &&
              (!('drawingUrl' in data) || (isValidUrlOrPath(data.drawingUrl) && data.drawingUrl.size() <= 2000)) &&
+             // Hardened: validate bounded zoneAssignments map entries (<= 30 zones, bounded key/value lengths)
+             (!('zoneAssignments' in data) || isValidZoneAssignments(data.zoneAssignments)) &&
              (!('isCorrect' in data) || data.isCorrect is bool) &&
-             (!('awardedPoints' in data) || (data.awardedPoints is int && data.awardedPoints >= 0 && data.awardedPoints <= 40));
+             // Hardened: restrict awardedPoints to valid Spark scoring tiers
+             (!('awardedPoints' in data) || (data.awardedPoints is int && data.awardedPoints in [0, 10, 20, 40]));
     }
 
     function isValidDanmaku(data, wallId) {
@@ -759,7 +949,7 @@ service cloud.firestore {
                            // Instructor can update any mutable post field
                            (isInstructor() &&
                             areImmutableFieldsUnchanged(['wallId', 'createdAt'])) ||
-                           // Post author can edit content fields and/or move post to another open section while wall is active
+                           // Post author can edit content fields and/or move post to another open section while wall & source section are open
                            (isDocAuthor() &&
                             uidNotModified() &&
                             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -769,17 +959,20 @@ service cloud.firestore {
                               'authorUid', 'authorRole', 'authorName', 'pinned', 'order',
                               'wallId', 'createdAt', 'likeCount', 'commentCount'
                             ]) &&
+                            isWallActive(wallId) &&
+                            // Hardened: enforce source section is open in addition to destination section if moved
+                            isSectionOpen(wallId, resource.data.sectionId) &&
                             (request.resource.data.sectionId == resource.data.sectionId ||
-                             isSectionOpen(wallId, request.resource.data.sectionId)) &&
-                            isWallActive(wallId)) ||
-                           // Any signed-in user may safely adjust likeCount or commentCount by +-1
+                             isSectionOpen(wallId, request.resource.data.sectionId))) ||
+                           // Any signed-in user may safely adjust likeCount or commentCount by +-1 while wall is active
                            (isAuthenticated() && (
                              isValidLikeCounterUpdate(wallId, postId) ||
-                             isValidCommentCounterUpdate()
+                             isValidCommentCounterUpdate(wallId)
                            ))
                          );
 
-        allow delete: if isInstructor() || isDocAuthor();
+        // Hardened: students can only delete their own post while wall is active
+        allow delete: if isInstructor() || (isDocAuthor() && isWallActive(wallId));
 
         // --------------------------------------------------------------------
         // Comments
@@ -799,7 +992,8 @@ service cloud.firestore {
 
           allow update: if false;
 
-          allow delete: if isInstructor() || isDocAuthor();
+          // Hardened: students can only delete their own comment while wall is active
+          allow delete: if isInstructor() || (isDocAuthor() && isWallActive(wallId));
         }
 
         // --------------------------------------------------------------------
@@ -808,15 +1002,19 @@ service cloud.firestore {
         match /reactions/{uid} {
           allow read: if true;
 
+          // Hardened: students can only create/update/delete reactions while wall is active
           allow create: if isOwner(uid) &&
                            exists(/databases/$(database)/documents/walls/$(wallId)/posts/$(postId)) &&
-                           isValidReaction(request.resource.data);
+                           isValidReaction(request.resource.data) &&
+                           (isInstructor() || isWallActive(wallId));
 
           allow update: if isOwner(uid) &&
                            isValidReaction(request.resource.data) &&
-                           areImmutableFieldsUnchanged(['createdAt']);
+                           areImmutableFieldsUnchanged(['createdAt']) &&
+                           (isInstructor() || isWallActive(wallId));
 
-          allow delete: if isOwner(uid);
+          allow delete: if isOwner(uid) &&
+                           (isInstructor() || isWallActive(wallId));
         }
 
         // --------------------------------------------------------------------
@@ -825,14 +1023,17 @@ service cloud.firestore {
         match /pollVotes/{uid} {
           allow read: if true;
 
+          // Hardened: students can only cast/update/delete poll votes while wall is active
           allow create: if isOwner(uid) &&
                            exists(/databases/$(database)/documents/walls/$(wallId)/posts/$(postId)) &&
-                           isValidPollVote(request.resource.data);
+                           isValidPollVote(request.resource.data) &&
+                           (isInstructor() || isWallActive(wallId));
 
           allow update: if isOwner(uid) &&
-                           isValidPollVote(request.resource.data);
+                           isValidPollVote(request.resource.data) &&
+                           (isInstructor() || isWallActive(wallId));
 
-          allow delete: if isOwner(uid) || isInstructor();
+          allow delete: if isInstructor() || (isOwner(uid) && isWallActive(wallId));
         }
       }
 
@@ -915,6 +1116,23 @@ service cloud.firestore {
       }
 
       // ----------------------------------------------------------------------
+      // Question Bank (講師預先備課題庫 — strictly instructor-only)
+      // ----------------------------------------------------------------------
+      match /questionBank/{itemId} {
+        allow read: if isInstructor();
+
+        allow create: if isInstructor() &&
+                         existsAfter(/databases/$(database)/documents/walls/$(wallId)) &&
+                         isValidQuestionBankItem(request.resource.data, wallId);
+
+        allow update: if isInstructor() &&
+                         isValidQuestionBankItem(request.resource.data, wallId) &&
+                         areImmutableFieldsUnchanged(['wallId', 'createdAt']);
+
+        allow delete: if isInstructor();
+      }
+
+      // ----------------------------------------------------------------------
       // Real-Time Danmaku (即時彈幕)
       // ----------------------------------------------------------------------
       match /danmaku/{msgId} {
@@ -936,7 +1154,8 @@ service cloud.firestore {
                          isValidDanmaku(request.resource.data, wallId) &&
                          areImmutableFieldsUnchanged(['wallId', 'authorUid', 'createdAt']);
 
-        allow delete: if isInstructor() || isDocAuthor();
+        // Hardened: students can only delete their own danmaku while wall is active
+        allow delete: if isInstructor() || (isDocAuthor() && isWallActive(wallId));
       }
     }
 

@@ -124,7 +124,7 @@ export function CommentComposer({
 
     const imageFiles = files.filter((f) => f.type.startsWith("image/"));
     if (files.length > 1 && imageFiles.length >= 2) {
-      const limited = imageFiles.slice(0, 12);
+      const limited = imageFiles.slice(0, 10);
       for (const f of limited) {
         if (f.size > MAX_UPLOAD_BYTES) {
           setErrorMsg(`「${f.name}」超過 ${formatFileSize(MAX_UPLOAD_BYTES)}。`);

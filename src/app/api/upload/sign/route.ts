@@ -1,11 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { MAX_UPLOAD_BYTES } from "@/types/wallplus";
+import {
+  checkRateLimit,
+  verifyFirebaseIdToken,
+  verifyWallAccess,
+} from "@/lib/server-auth";
+import {
+  buildSafeObjectFileName,
+  isProductionRuntime,
+  isValidWallId,
+  sanitizeIdSegment,
+  validateUploadFile,
+} from "@/lib/upload-security";
+
+export const runtime = "nodejs";
 
 const BUCKET_NAME = "wallplus-uploads";
-
-function sanitizeSegment(input: string): string {
-  return input.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "file";
-}
 
 async function ensureSupabaseBucket(supabaseUrl: string, serviceKey: string) {
   const res = await fetch(`${supabaseUrl}/storage/v1/bucket/${BUCKET_NAME}`, {
@@ -34,23 +44,54 @@ async function ensureSupabaseBucket(supabaseUrl: string, serviceKey: string) {
 
 export async function POST(req: NextRequest) {
   try {
+    const user = await verifyFirebaseIdToken(req);
+    if (!user) {
+      return NextResponse.json({ error: "請先登入後再上傳檔案" }, { status: 401 });
+    }
+    if (!checkRateLimit(`upload:${user.uid}`, 30, 60_000)) {
+      return NextResponse.json(
+        { error: "上傳過於頻繁，請稍候再試" },
+        { status: 429 }
+      );
+    }
+
     const body = (await req.json()) as {
       wallId?: string;
-      authorUid?: string;
       fileName?: string;
       contentType?: string;
       fileSize?: number;
     };
 
-    if (!body.wallId || !body.fileName) {
+    const wallId = String(body.wallId || "").trim();
+    const fileName = String(body.fileName || "").trim();
+    const contentType = String(body.contentType || "").trim();
+
+    if (!wallId || !fileName) {
       return NextResponse.json({ error: "缺少上傳參數" }, { status: 400 });
     }
 
-    if (body.fileSize && body.fileSize > MAX_UPLOAD_BYTES) {
+    if (!isValidWallId(wallId)) {
+      return NextResponse.json({ error: "課程牆 ID 格式不正確" }, { status: 400 });
+    }
+
+    const wallAccess = await verifyWallAccess(wallId, user);
+    if (!wallAccess.ok) {
+      return NextResponse.json(
+        { error: "無權上傳至該課程牆（課堂可能已結束或不存在）" },
+        { status: 403 }
+      );
+    }
+
+    if (typeof body.fileSize === "number" && body.fileSize > MAX_UPLOAD_BYTES) {
       return NextResponse.json(
         { error: "單檔大小上限為 50MB" },
         { status: 413 }
       );
+    }
+
+    const validation = validateUploadFile(fileName, contentType);
+    if (!validation.ok) {
+      return NextResponse.json({ error: validation.error }, { status: 400 });
     }
 
     const supabaseUrl = process.env.SUPABASE_URL?.trim().replace(/\/+$/, "");
@@ -59,9 +100,9 @@ export async function POST(req: NextRequest) {
     if (supabaseUrl && serviceKey) {
       await ensureSupabaseBucket(supabaseUrl, serviceKey);
 
-      const safeWall = sanitizeSegment(body.wallId);
-      const safeUid = sanitizeSegment(body.authorUid || "anon");
-      const safeName = `${Date.now()}_${sanitizeSegment(body.fileName)}`;
+      const safeWall = sanitizeIdSegment(wallId);
+      const safeUid = sanitizeIdSegment(user.uid);
+      const safeName = buildSafeObjectFileName(validation.ext);
       const objectPath = `${safeWall}/${safeUid}/${safeName}`;
 
       const signRes = await fetch(
@@ -79,8 +120,9 @@ export async function POST(req: NextRequest) {
 
       if (!signRes.ok) {
         const detail = await signRes.text();
+        console.error("Supabase sign failed:", signRes.status, detail);
         return NextResponse.json(
-          { error: `Supabase Storage 簽發失敗：${detail}` },
+          { error: "雲端儲存簽發上傳連結失敗，請稍後再試" },
           { status: 500 }
         );
       }
@@ -95,11 +137,11 @@ export async function POST(req: NextRequest) {
         mode: "supabase-signed",
         signedUploadUrl,
         publicUrl,
+        contentType: validation.normalizedMime,
       });
     }
 
-    // On Vercel/serverless production without Supabase configured, tell admin clearly
-    if (process.env.VERCEL === "1") {
+    if (isProductionRuntime()) {
       return NextResponse.json(
         {
           error:
@@ -109,11 +151,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // On local machine, use local public/uploads storage immediately (zero setup!)
+    // Local development only: use local public/uploads storage
     return NextResponse.json({ mode: "local" });
   } catch (err) {
+    console.error("Upload sign error:", err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "無法準備上傳通道" },
+      { error: "無法準備上傳通道，請稍後再試" },
       { status: 500 }
     );
   }

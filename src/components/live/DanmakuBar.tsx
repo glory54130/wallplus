@@ -34,6 +34,7 @@ export function DanmakuBar({
   const [color, setColor] = useState(BULLET_COLORS[0].hex);
   const [sending, setSending] = useState(false);
   const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [sendError, setSendError] = useState("");
 
   if (!enabled) return null;
 
@@ -44,10 +45,14 @@ export function DanmakuBar({
     if (Date.now() < cooldownUntil) return;
 
     setSending(true);
+    setSendError("");
     try {
       await onSend(trimmed, allowAnonymous && isAnonymous, color);
       setText("");
       setCooldownUntil(Date.now() + 2000);
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : "彈幕發送失敗，請稍後再試");
+      window.setTimeout(() => setSendError(""), 3000);
     } finally {
       setSending(false);
     }
@@ -55,6 +60,11 @@ export function DanmakuBar({
 
   return (
     <div className="no-print sticky bottom-0 z-30 border-t border-white/15 bg-slate-950/90 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-white backdrop-blur-md">
+      {sendError && (
+        <p className="mx-auto mb-1.5 max-w-4xl text-center text-[11px] font-bold text-rose-300">
+          {sendError}
+        </p>
+      )}
       <form
         onSubmit={handleSubmit}
         className="mx-auto flex max-w-4xl items-center gap-1.5 sm:gap-2"

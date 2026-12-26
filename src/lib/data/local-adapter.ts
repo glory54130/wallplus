@@ -15,6 +15,7 @@ import type {
   Participant,
   PollVote,
   Post,
+  QuestionBankItem,
   Reaction,
   Section,
   SectionVisibility,
@@ -40,6 +41,7 @@ interface LocalDbState {
   participants: Record<string, Participant[]>; // key: wallId
   activities?: Record<string, LiveActivity[]>; // key: wallId
   activityResponses?: Record<string, LiveActivityResponse[]>; // key: `${wallId}:${activityId}`
+  questionBank?: Record<string, QuestionBankItem[]>; // key: wallId
   danmaku?: Record<string, DanmakuMessage[]>; // key: wallId
   takeaways: Record<string, TakeawayDoc>; // key: `${wallId}:draft` | `${wallId}:published`
 }
@@ -551,6 +553,22 @@ export const localAdapter: WallAdapter = {
       }
     }
 
+    const newQuestionBank: QuestionBankItem[] =
+      options.copyQuestionBank !== false
+        ? [...(s.questionBank?.[options.sourceWallId] || [])]
+            .sort((a, b) => a.order - b.order)
+            .map((item, idx) => ({
+              ...item,
+              id: generateId("qb"),
+              wallId: newWallId,
+              order: idx,
+              launchedCount: 0,
+              lastLaunchedAt: undefined,
+              createdAt: now + idx,
+              updatedAt: now + idx,
+            }))
+        : [];
+
     saveState({
       ...s,
       walls: { ...s.walls, [newWallId]: newWall },
@@ -558,6 +576,10 @@ export const localAdapter: WallAdapter = {
       posts: { ...s.posts, [newWallId]: newPosts },
       comments: nextComments,
       participants: { ...s.participants, [newWallId]: [] },
+      questionBank: {
+        ...(s.questionBank || {}),
+        [newWallId]: newQuestionBank,
+      },
     });
 
     return newWall;
@@ -866,12 +888,21 @@ export const localAdapter: WallAdapter = {
     const s = loadState();
     const key = `${wallId}:${postId}`;
     const current = s.reactions[key] || [];
-    const exists = current.some((r) => r.uid === uid);
+    const alreadyLiked = current.some((r) => r.uid === uid);
+    const targetLiked =
+      typeof options?.desiredLiked === "boolean"
+        ? options.desiredLiked
+        : !alreadyLiked;
+
+    if (targetLiked === alreadyLiked) {
+      return alreadyLiked;
+    }
+
     const now = Date.now();
-    const nextReactions = exists
-      ? current.filter((r) => r.uid !== uid)
-      : [...current, { uid, emoji, createdAt: now }];
-    const delta = exists ? -1 : 1;
+    const nextReactions = targetLiked
+      ? [...current, { uid, emoji, createdAt: now }]
+      : current.filter((r) => r.uid !== uid);
+    const delta = targetLiked ? 1 : -1;
     const nextPosts = (s.posts[wallId] || []).map((p) =>
       p.id === postId ? { ...p, likeCount: Math.max(0, p.likeCount + delta) } : p
     );
@@ -880,7 +911,7 @@ export const localAdapter: WallAdapter = {
     const nextParticipants = options?.awardPoints
       ? (() => {
           const pExists = curParticipants.some((p) => p.uid === uid);
-          const ptsDelta = exists ? -POINTS_PER_LIKE : POINTS_PER_LIKE;
+          const ptsDelta = targetLiked ? POINTS_PER_LIKE : -POINTS_PER_LIKE;
           if (pExists) {
             return curParticipants.map((p) =>
               p.uid === uid
@@ -893,7 +924,7 @@ export const localAdapter: WallAdapter = {
                 : p
             );
           }
-          if (exists) return curParticipants;
+          if (!targetLiked) return curParticipants;
           return [
             ...curParticipants,
             {
@@ -920,6 +951,7 @@ export const localAdapter: WallAdapter = {
       posts: { ...s.posts, [wallId]: nextPosts },
       participants: { ...s.participants, [wallId]: nextParticipants },
     });
+    return targetLiked;
   },
 
   subscribePollVotes(wallId, postId, cb) {
@@ -956,6 +988,14 @@ export const localAdapter: WallAdapter = {
     return subscribe(() => {
       const s = loadState();
       cb([...(s.participants[wallId] || [])]);
+    });
+  },
+
+  subscribeParticipant(wallId, uid, cb) {
+    return subscribe(() => {
+      const s = loadState();
+      const found = (s.participants[wallId] || []).find((p) => p.uid === uid) || null;
+      cb(found ? { ...found } : null);
     });
   },
 
@@ -1077,6 +1117,8 @@ export const localAdapter: WallAdapter = {
       allowMultiple: input.allowMultiple,
       correctOptions: input.correctOptions,
       ratingMax: input.ratingMax,
+      hasCorrectOrder: input.hasCorrectOrder,
+      dragDropConfig: input.dragDropConfig,
       status: "active",
       createdAt: now,
       updatedAt: now,
@@ -1229,6 +1271,160 @@ export const localAdapter: WallAdapter = {
     });
   },
 
+  async gradeActivityResponse(wallId, activityId, uid, isCorrect) {
+    const s = loadState();
+    const key = `${wallId}:${activityId}`;
+    const now = Date.now();
+    const list = s.activityResponses?.[key] || [];
+    const target = list.find((r) => r.uid === uid);
+    if (!target) return;
+
+    const prevAwarded =
+      typeof target.awardedPoints === "number"
+        ? target.awardedPoints
+        : POINTS_PER_ACTIVITY;
+    const targetPoints =
+      isCorrect === true ? POINTS_PER_CHOICE_CORRECT : POINTS_PER_ACTIVITY;
+    const delta = targetPoints - prevAwarded;
+
+    const nextList = list.map((r) => {
+      if (r.uid !== uid) return r;
+      const updated: LiveActivityResponse = {
+        ...r,
+        awardedPoints: targetPoints,
+        updatedAt: now,
+      };
+      if (isCorrect === null) {
+        delete updated.isCorrect;
+      } else {
+        updated.isCorrect = isCorrect;
+      }
+      return updated;
+    });
+
+    const nextParticipants =
+      delta !== 0
+        ? (s.participants[wallId] || []).map((p) =>
+            p.uid === uid
+              ? {
+                  ...p,
+                  score: Math.max(0, (p.score || 0) + delta),
+                  activityPoints: Math.max(0, (p.activityPoints || 0) + delta),
+                  lastActiveAt: now,
+                }
+              : p
+          )
+        : s.participants[wallId] || [];
+
+    saveState({
+      ...s,
+      activityResponses: {
+        ...(s.activityResponses || {}),
+        [key]: nextList,
+      },
+      participants: { ...s.participants, [wallId]: nextParticipants },
+    });
+  },
+
+  subscribeQuestionBank(wallId, cb) {
+    return subscribe(() => {
+      const s = loadState();
+      const list = [...(s.questionBank?.[wallId] || [])].sort(
+        (a, b) => (a.order ?? 0) - (b.order ?? 0) || a.createdAt - b.createdAt
+      );
+      cb(list);
+    });
+  },
+
+  async createQuestionBankItem(wallId, input) {
+    const s = loadState();
+    const now = Date.now();
+    const existing = s.questionBank?.[wallId] || [];
+    const item: QuestionBankItem = {
+      id: generateId("qb"),
+      wallId,
+      type: input.type,
+      title: input.title.trim(),
+      prompt: input.prompt?.trim() || undefined,
+      screenshotUrl: input.screenshotUrl || undefined,
+      options: input.options,
+      allowMultiple: input.allowMultiple,
+      correctOptions: input.correctOptions,
+      ratingMax: input.ratingMax,
+      hasCorrectOrder: input.hasCorrectOrder,
+      dragDropConfig: input.dragDropConfig,
+      teacherNote: input.teacherNote?.trim() || undefined,
+      order: typeof input.order === "number" ? input.order : existing.length,
+      launchedCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    saveState({
+      ...s,
+      questionBank: {
+        ...(s.questionBank || {}),
+        [wallId]: [...existing, item],
+      },
+    });
+    return item;
+  },
+
+  async updateQuestionBankItem(wallId, itemId, patch) {
+    const s = loadState();
+    const now = Date.now();
+    const list = (s.questionBank?.[wallId] || []).map((item) => {
+      if (item.id !== itemId) return item;
+      const next: QuestionBankItem = { ...item, updatedAt: now };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined) continue;
+        if (v === null) {
+          delete (next as unknown as Record<string, unknown>)[k];
+        } else {
+          (next as unknown as Record<string, unknown>)[k] = v;
+        }
+      }
+      return next;
+    });
+    saveState({
+      ...s,
+      questionBank: {
+        ...(s.questionBank || {}),
+        [wallId]: list,
+      },
+    });
+  },
+
+  async deleteQuestionBankItem(wallId, itemId) {
+    const s = loadState();
+    saveState({
+      ...s,
+      questionBank: {
+        ...(s.questionBank || {}),
+        [wallId]: (s.questionBank?.[wallId] || []).filter((i) => i.id !== itemId),
+      },
+    });
+  },
+
+  async reorderQuestionBank(wallId, orderedItemIds) {
+    const s = loadState();
+    const now = Date.now();
+    const rankMap = new Map(orderedItemIds.map((id, idx) => [id, idx]));
+    const list = (s.questionBank?.[wallId] || [])
+      .map((item) =>
+        rankMap.has(item.id)
+          ? { ...item, order: rankMap.get(item.id)!, updatedAt: now }
+          : item
+      )
+      .sort((a, b) => a.order - b.order);
+    saveState({
+      ...s,
+      questionBank: {
+        ...(s.questionBank || {}),
+        [wallId]: list,
+      },
+    });
+  },
+
   subscribeDanmaku(wallId, cb, limitCount = 60) {
     return subscribe(() => {
       const s = loadState();
@@ -1368,7 +1564,6 @@ export const localAdapter: WallAdapter = {
       takeaways: {
         ...s.takeaways,
         [`${wallId}:published`]: published,
-        [`${wallId}:draft`]: { ...published, status: "draft" },
       },
       walls: {
         ...s.walls,

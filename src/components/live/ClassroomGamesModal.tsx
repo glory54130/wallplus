@@ -107,10 +107,18 @@ export function ClassroomGamesModal({
   }, [open, svc, wall.id, effectiveActivityId]);
 
   useEffect(() => {
+    if (!open && rollTimerRef.current) {
+      window.clearTimeout(rollTimerRef.current);
+      rollTimerRef.current = null;
+      setRolling(false);
+    }
     return () => {
-      if (rollTimerRef.current) window.clearTimeout(rollTimerRef.current);
+      if (rollTimerRef.current) {
+        window.clearTimeout(rollTimerRef.current);
+        rollTimerRef.current = null;
+      }
     };
-  }, []);
+  }, [open]);
 
   // Build candidate lists for Correct & Wrong from activity responses
   const { correctCandidates, wrongCandidates } = useMemo(() => {

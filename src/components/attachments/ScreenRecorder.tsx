@@ -56,19 +56,38 @@ export function ScreenRecorder({ onRecorded, onCancel }: ScreenRecorderProps) {
   };
 
   useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  useEffect(() => {
     if (!recording) return;
     const timer = setInterval(() => {
-      setElapsed((prev) => {
-        const next = prev + 1;
-        if (next >= MAX_RECORDING_SECONDS) stopRecording();
-        return next;
-      });
+      setElapsed((prev) => prev + 1);
     }, 1000);
     return () => clearInterval(timer);
   }, [recording]);
 
   useEffect(() => {
-    return () => stopAllStreams();
+    if (recording && elapsed >= MAX_RECORDING_SECONDS) {
+      stopRecording();
+    }
+  }, [recording, elapsed]);
+
+  useEffect(() => {
+    return () => {
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        recorderRef.current.onstop = null;
+        recorderRef.current.ondataavailable = null;
+        try {
+          recorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      stopAllStreams();
+    };
   }, []);
 
   const startRecording = async () => {

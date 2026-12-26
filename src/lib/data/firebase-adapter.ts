@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -16,6 +17,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { getFirebaseDb } from "@/lib/firebase";
+import { getAuthHeaders } from "@/lib/client-auth-header";
 import { generateId, generateWallCode } from "@/lib/utils";
 import {
   POINTS_PER_ACTIVITY,
@@ -33,6 +35,7 @@ import type {
   Participant,
   PollVote,
   Post,
+  QuestionBankItem,
   Reaction,
   Section,
   SectionVisibility,
@@ -53,38 +56,74 @@ function requireDb() {
   return db;
 }
 
+function stripUndefinedValue(v: unknown): unknown {
+  if (Array.isArray(v)) {
+    return v
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefinedValue(item));
+  }
+  if (v && typeof v === "object") {
+    return stripUndefined(v as Record<string, unknown>);
+  }
+  return v;
+}
+
 function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) {
     if (v !== undefined) {
-      if (v && typeof v === "object" && !Array.isArray(v)) {
-        out[k] = stripUndefined(v as Record<string, unknown>);
-      } else {
-        out[k] = v;
-      }
+      out[k] = stripUndefinedValue(v);
     }
   }
   return out;
+}
+
+async function commitOpsInChunks(
+  db: ReturnType<typeof requireDb>,
+  ops: Array<(batch: ReturnType<typeof writeBatch>) => void>,
+  chunkSize = 400
+): Promise<void> {
+  for (let i = 0; i < ops.length; i += chunkSize) {
+    const batch = writeBatch(db);
+    for (const op of ops.slice(i, i + chunkSize)) {
+      op(batch);
+    }
+    await batch.commit();
+  }
 }
 
 export const firebaseAdapter: WallAdapter = {
   subscribeWalls(cb) {
     const db = requireDb();
     const q = query(collection(db, "walls"), orderBy("createdAt", "desc"));
-    return onSnapshot(q, (snap) => {
-      cb(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Wall, "id">) })));
-    });
+    return onSnapshot(
+      q,
+      (snap) => {
+        cb(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Wall, "id">) })));
+      },
+      (err) => {
+        console.error("subscribeWalls error:", err);
+        cb([]);
+      }
+    );
   },
 
   subscribeWall(wallId, cb) {
     const db = requireDb();
-    return onSnapshot(doc(db, "walls", wallId), (snap) => {
-      if (!snap.exists()) {
+    return onSnapshot(
+      doc(db, "walls", wallId),
+      (snap) => {
+        if (!snap.exists()) {
+          cb(null);
+        } else {
+          cb({ id: snap.id, ...(snap.data() as Omit<Wall, "id">) });
+        }
+      },
+      (err) => {
+        console.error("subscribeWall error:", err);
         cb(null);
-      } else {
-        cb({ id: snap.id, ...(snap.data() as Omit<Wall, "id">) });
       }
-    });
+    );
   },
 
   async createWall(input) {
@@ -154,13 +193,28 @@ export const firebaseAdapter: WallAdapter = {
     const newWallId = generateWallCode();
     const now = Date.now();
 
-    const [secSnap, postSnap] = await Promise.all([
+    const [
+      secSnap,
+      postSnap,
+      qbSnap,
+      actSnap,
+      dmSnap,
+      partSnap,
+      draftSnap,
+      pubSnap,
+    ] = await Promise.all([
       getDocs(collection(db, "walls", oldWallId, "sections")),
       getDocs(collection(db, "walls", oldWallId, "posts")),
+      getDocs(collection(db, "walls", oldWallId, "questionBank")),
+      getDocs(collection(db, "walls", oldWallId, "activities")),
+      getDocs(collection(db, "walls", oldWallId, "danmaku")),
+      getDocs(collection(db, "walls", oldWallId, "participants")),
+      getDoc(doc(db, "walls", oldWallId, "takeaways", "draft")),
+      getDoc(doc(db, "walls", oldWallId, "takeaways", "published")),
     ]);
 
-    const batch = writeBatch(db);
-    batch.set(
+    // Stage 1: wall doc + sections (required before posts by Firestore rules)
+    await setDoc(
       doc(db, "walls", newWallId),
       stripUndefined({
         ...oldWall,
@@ -168,34 +222,147 @@ export const firebaseAdapter: WallAdapter = {
       } as unknown as Record<string, unknown>)
     );
 
-    secSnap.docs.forEach((d) => {
+    const secOps = secSnap.docs.map((d) => {
       const sec = d.data() as Omit<Section, "id">;
-      batch.set(
-        doc(db, "walls", newWallId, "sections", d.id),
-        stripUndefined({
-          ...sec,
-          wallId: newWallId,
-          updatedAt: now,
-        } as unknown as Record<string, unknown>)
-      );
+      return (b: ReturnType<typeof writeBatch>) =>
+        b.set(
+          doc(db, "walls", newWallId, "sections", d.id),
+          stripUndefined({
+            ...sec,
+            wallId: newWallId,
+            updatedAt: now,
+          } as unknown as Record<string, unknown>)
+        );
     });
+    await commitOpsInChunks(db, secOps);
 
-    postSnap.docs.forEach((d) => {
+    // Stage 2: posts
+    const postOps = postSnap.docs.map((d) => {
       const p = d.data() as Omit<Post, "id">;
-      batch.set(
-        doc(db, "walls", newWallId, "posts", d.id),
-        stripUndefined({
-          ...p,
-          wallId: newWallId,
-          likeCount: 0,
-          commentCount: 0,
-          updatedAt: now,
-        } as unknown as Record<string, unknown>)
+      return (b: ReturnType<typeof writeBatch>) =>
+        b.set(
+          doc(db, "walls", newWallId, "posts", d.id),
+          stripUndefined({
+            ...p,
+            wallId: newWallId,
+            updatedAt: now,
+          } as unknown as Record<string, unknown>)
+        );
+    });
+    await commitOpsInChunks(db, postOps);
+
+    // Stage 3: post subcollections (comments, reactions, pollVotes)
+    const postSubOps: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
+    await Promise.all(
+      postSnap.docs.map(async (pd) => {
+        const [cSnap, rSnap, vSnap] = await Promise.all([
+          getDocs(collection(db, "walls", oldWallId, "posts", pd.id, "comments")),
+          getDocs(collection(db, "walls", oldWallId, "posts", pd.id, "reactions")),
+          getDocs(collection(db, "walls", oldWallId, "posts", pd.id, "pollVotes")),
+        ]);
+        cSnap.docs.forEach((d) => {
+          const data = d.data();
+          postSubOps.push((b) =>
+            b.set(
+              doc(db, "walls", newWallId, "posts", pd.id, "comments", d.id),
+              stripUndefined({ ...data } as Record<string, unknown>)
+            )
+          );
+        });
+        rSnap.docs.forEach((d) => {
+          const data = d.data();
+          postSubOps.push((b) =>
+            b.set(
+              doc(db, "walls", newWallId, "posts", pd.id, "reactions", d.id),
+              stripUndefined({ ...data } as Record<string, unknown>)
+            )
+          );
+        });
+        vSnap.docs.forEach((d) => {
+          const data = d.data();
+          postSubOps.push((b) =>
+            b.set(
+              doc(db, "walls", newWallId, "posts", pd.id, "pollVotes", d.id),
+              stripUndefined({ ...data } as Record<string, unknown>)
+            )
+          );
+        });
+      })
+    );
+    await commitOpsInChunks(db, postSubOps);
+
+    // Stage 4: questionBank, activities, danmaku, participants, takeaways
+    const miscOps: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
+    qbSnap.docs.forEach((d) => {
+      miscOps.push((b) =>
+        b.set(
+          doc(db, "walls", newWallId, "questionBank", d.id),
+          stripUndefined({ ...d.data(), wallId: newWallId } as Record<string, unknown>)
+        )
       );
     });
+    actSnap.docs.forEach((d) => {
+      miscOps.push((b) =>
+        b.set(
+          doc(db, "walls", newWallId, "activities", d.id),
+          stripUndefined({ ...d.data(), wallId: newWallId } as Record<string, unknown>)
+        )
+      );
+    });
+    dmSnap.docs.forEach((d) => {
+      miscOps.push((b) =>
+        b.set(
+          doc(db, "walls", newWallId, "danmaku", d.id),
+          stripUndefined({ ...d.data(), wallId: newWallId } as Record<string, unknown>)
+        )
+      );
+    });
+    partSnap.docs.forEach((d) => {
+      miscOps.push((b) =>
+        b.set(
+          doc(db, "walls", newWallId, "participants", d.id),
+          stripUndefined({ ...d.data() } as Record<string, unknown>)
+        )
+      );
+    });
+    if (draftSnap.exists()) {
+      miscOps.push((b) =>
+        b.set(
+          doc(db, "walls", newWallId, "takeaways", "draft"),
+          stripUndefined({ ...draftSnap.data(), wallId: newWallId } as Record<string, unknown>)
+        )
+      );
+    }
+    if (pubSnap.exists()) {
+      miscOps.push((b) =>
+        b.set(
+          doc(db, "walls", newWallId, "takeaways", "published"),
+          stripUndefined({ ...pubSnap.data(), wallId: newWallId } as Record<string, unknown>)
+        )
+      );
+    }
+    await commitOpsInChunks(db, miscOps);
 
-    batch.delete(doc(db, "walls", oldWallId));
-    await batch.commit();
+    // Stage 5: activity responses
+    const actRespOps: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
+    await Promise.all(
+      actSnap.docs.map(async (ad) => {
+        const resSnap = await getDocs(
+          collection(db, "walls", oldWallId, "activities", ad.id, "responses")
+        );
+        resSnap.docs.forEach((d) => {
+          actRespOps.push((b) =>
+            b.set(
+              doc(db, "walls", newWallId, "activities", ad.id, "responses", d.id),
+              stripUndefined({ ...d.data() } as Record<string, unknown>)
+            )
+          );
+        });
+      })
+    );
+    await commitOpsInChunks(db, actRespOps);
+
+    await deleteDoc(doc(db, "walls", oldWallId));
     return newWallId;
   },
 
@@ -337,17 +504,62 @@ export const firebaseAdapter: WallAdapter = {
             const cRef = doc(
               collection(db, "walls", newWallId, "posts", newPostId, "comments")
             );
-            cmtBatch.set(cRef, {
-              postId: newPostId,
-              authorUid: comment.authorUid,
-              authorName: comment.authorName,
-              authorRole: comment.authorRole,
-              text: comment.text,
-              createdAt: comment.createdAt || now,
-            });
+            cmtBatch.set(
+              cRef,
+              stripUndefined({
+                postId: newPostId,
+                authorUid: comment.authorUid,
+                authorName: comment.authorName,
+                authorRole: comment.authorRole,
+                text: comment.text,
+                attachment: comment.attachment,
+                createdAt: comment.createdAt || now,
+              } as Record<string, unknown>)
+            );
           });
           await cmtBatch.commit();
         }
+      }
+    }
+
+    // Stage 4: Optionally clone instructor Question Bank items
+    if (options.copyQuestionBank !== false) {
+      try {
+        const qbSnap = await getDocs(
+          query(
+            collection(db, "walls", sourceWallId, "questionBank"),
+            orderBy("order", "asc")
+          )
+        );
+        if (!qbSnap.empty) {
+          for (let i = 0; i < qbSnap.docs.length; i += 400) {
+            const chunk = qbSnap.docs.slice(i, i + 400);
+            const qbBatch = writeBatch(db);
+            chunk.forEach((d, offset) => {
+              const item = d.data() as Omit<QuestionBankItem, "id">;
+              const newItemId = generateId("qb");
+              const {
+                launchedCount: _lc,
+                lastLaunchedAt: _ll,
+                ...restItem
+              } = item;
+              qbBatch.set(
+                doc(db, "walls", newWallId, "questionBank", newItemId),
+                stripUndefined({
+                  ...restItem,
+                  wallId: newWallId,
+                  order: i + offset,
+                  launchedCount: 0,
+                  createdAt: now + i + offset,
+                  updatedAt: now + i + offset,
+                } as unknown as Record<string, unknown>)
+              );
+            });
+            await qbBatch.commit();
+          }
+        }
+      } catch {
+        // Ignore if source wall has no questionBank or rules not yet deployed
       }
     }
 
@@ -360,12 +572,18 @@ export const firebaseAdapter: WallAdapter = {
     const q = includeHidden
       ? query(colRef, orderBy("order", "asc"))
       : query(colRef, where("visibility", "in", ["open", "locked"]));
-    return onSnapshot(q, (snap) => {
-      const list = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<Section, "id">) }))
-        .sort((a, b) => a.order - b.order);
-      cb(list);
-    });
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Section, "id">) }))
+          .sort((a, b) => a.order - b.order);
+        cb(list);
+      },
+      (err) => {
+        console.error("subscribeSections error:", err);
+      }
+    );
   },
 
   async createSection(wallId, input) {
@@ -427,9 +645,15 @@ export const firebaseAdapter: WallAdapter = {
   subscribePosts(wallId, cb) {
     const db = requireDb();
     const q = query(collection(db, "walls", wallId, "posts"), orderBy("createdAt", "desc"));
-    return onSnapshot(q, (snap) => {
-      cb(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Post, "id">) })));
-    });
+    return onSnapshot(
+      q,
+      (snap) => {
+        cb(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Post, "id">) })));
+      },
+      (err) => {
+        console.error("subscribePosts error:", err);
+      }
+    );
   },
 
   async createPost(input: CreatePostInput) {
@@ -526,9 +750,15 @@ export const firebaseAdapter: WallAdapter = {
       collection(db, "walls", wallId, "posts", postId, "comments"),
       orderBy("createdAt", "asc")
     );
-    return onSnapshot(q, (snap) => {
-      cb(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Comment, "id">) })));
-    });
+    return onSnapshot(
+      q,
+      (snap) => {
+        cb(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Comment, "id">) })));
+      },
+      (err) => {
+        console.error("subscribeComments error:", err);
+      }
+    );
   },
 
   async getAllCommentsForWall(wallId, postIds) {
@@ -625,6 +855,9 @@ export const firebaseAdapter: WallAdapter = {
       collection(db, "walls", wallId, "posts", postId, "reactions"),
       (snap) => {
         cb(snap.docs.map((d) => ({ uid: d.id, ...(d.data() as Omit<Reaction, "uid">) })));
+      },
+      (err) => {
+        console.error("subscribeReactions error:", err);
       }
     );
   },
@@ -633,57 +866,72 @@ export const firebaseAdapter: WallAdapter = {
     const db = requireDb();
     const refDoc = doc(db, "walls", wallId, "posts", postId, "reactions", uid);
     const postRef = doc(db, "walls", wallId, "posts", postId);
-    const existing = await getDoc(refDoc);
     const now = Date.now();
-    const batch = writeBatch(db);
-    const isRemoving = existing.exists();
-    if (isRemoving) {
-      batch.delete(refDoc);
-      batch.update(postRef, { likeCount: increment(-1) });
-    } else {
-      batch.set(refDoc, { emoji, createdAt: now });
-      batch.update(postRef, { likeCount: increment(1) });
-    }
-    await batch.commit();
 
-    // Auto +5 points on student like (-5 on unlike to prevent point farming)
-    if (options?.awardPoints) {
+    const { finalLiked, changed } = await runTransaction(db, async (tx) => {
+      const existing = await tx.get(refDoc);
+      const alreadyLiked = existing.exists();
+      const targetLiked =
+        typeof options?.desiredLiked === "boolean"
+          ? options.desiredLiked
+          : !alreadyLiked;
+
+      if (targetLiked === alreadyLiked) {
+        return { finalLiked: alreadyLiked, changed: false };
+      }
+
+      if (targetLiked) {
+        tx.set(refDoc, { emoji, createdAt: now });
+        tx.update(postRef, { likeCount: increment(1) });
+      } else {
+        tx.delete(refDoc);
+        tx.update(postRef, { likeCount: increment(-1) });
+      }
+      return { finalLiked: targetLiked, changed: true };
+    });
+
+    if (changed && options?.awardPoints) {
       try {
         const pRef = doc(db, "walls", wallId, "participants", uid);
-        const snap = await getDoc(pRef);
-        if (snap.exists()) {
-          const cur = snap.data() as Participant;
-          const curScore = cur.score || 0;
-          const curLikes = cur.likeCount || 0;
-          const nextScore = Math.max(
-            0,
-            curScore + (isRemoving ? -POINTS_PER_LIKE : POINTS_PER_LIKE)
-          );
-          const nextLikes = Math.max(0, curLikes + (isRemoving ? -1 : 1));
-          await updateDoc(pRef, {
-            lastActiveAt: now,
-            score: nextScore,
-            likeCount: nextLikes,
-          });
-        } else if (!isRemoving) {
-          await setDoc(pRef, {
-            nickname: options.nickname || "學員",
-            joinedAt: now,
-            lastActiveAt: now,
-            score: POINTS_PER_LIKE,
-            postCount: 0,
-            commentCount: 0,
-            likeCount: 1,
-            danmakuCount: 0,
-            activityCount: 0,
-            activityPoints: 0,
-            bonusPoints: 0,
-          });
-        }
+        await runTransaction(db, async (tx) => {
+          const snap = await tx.get(pRef);
+          if (snap.exists()) {
+            const cur = snap.data() as Participant;
+            const nextScore = Math.max(
+              0,
+              (cur.score || 0) + (finalLiked ? POINTS_PER_LIKE : -POINTS_PER_LIKE)
+            );
+            const nextLikes = Math.max(
+              0,
+              (cur.likeCount || 0) + (finalLiked ? 1 : -1)
+            );
+            tx.update(pRef, {
+              lastActiveAt: now,
+              score: nextScore,
+              likeCount: nextLikes,
+            });
+          } else if (finalLiked) {
+            tx.set(pRef, {
+              nickname: options.nickname || "學員",
+              joinedAt: now,
+              lastActiveAt: now,
+              score: POINTS_PER_LIKE,
+              postCount: 0,
+              commentCount: 0,
+              likeCount: 1,
+              danmakuCount: 0,
+              activityCount: 0,
+              activityPoints: 0,
+              bonusPoints: 0,
+            });
+          }
+        });
       } catch {
         // Non-fatal
       }
     }
+
+    return finalLiked;
   },
 
   subscribePollVotes(wallId, postId, cb) {
@@ -692,6 +940,9 @@ export const firebaseAdapter: WallAdapter = {
       collection(db, "walls", wallId, "posts", postId, "pollVotes"),
       (snap) => {
         cb(snap.docs.map((d) => ({ uid: d.id, ...(d.data() as Omit<PollVote, "uid">) })));
+      },
+      (err) => {
+        console.error("subscribePollVotes error:", err);
       }
     );
   },
@@ -724,9 +975,32 @@ export const firebaseAdapter: WallAdapter = {
 
   subscribeParticipants(wallId, cb) {
     const db = requireDb();
-    return onSnapshot(collection(db, "walls", wallId, "participants"), (snap) => {
-      cb(snap.docs.map((d) => ({ uid: d.id, ...(d.data() as Omit<Participant, "uid">) })));
-    });
+    return onSnapshot(
+      collection(db, "walls", wallId, "participants"),
+      (snap) => {
+        cb(snap.docs.map((d) => ({ uid: d.id, ...(d.data() as Omit<Participant, "uid">) })));
+      },
+      (err) => {
+        console.error("subscribeParticipants error:", err);
+      }
+    );
+  },
+
+  subscribeParticipant(wallId, uid, cb) {
+    const db = requireDb();
+    return onSnapshot(
+      doc(db, "walls", wallId, "participants", uid),
+      (snap) => {
+        if (!snap.exists()) {
+          cb(null);
+        } else {
+          cb({ uid: snap.id, ...(snap.data() as Omit<Participant, "uid">) });
+        }
+      },
+      (err) => {
+        console.error("subscribeParticipant error:", err);
+      }
+    );
   },
 
   async registerParticipant(wallId, uid, nickname) {
@@ -784,8 +1058,8 @@ export const firebaseAdapter: WallAdapter = {
           elapsedMs: b.elapsedMs ?? undefined,
         };
       }
-      const now = Date.now();
-      const elapsedMs = Math.max(0, now - b.startedAt);
+      const now = Math.max(b.startedAt, Date.now());
+      const elapsedMs = Math.max(0, Math.min(3600000, now - b.startedAt));
       tx.update(wallRef, {
         buzzer: {
           ...b,
@@ -803,11 +1077,12 @@ export const firebaseAdapter: WallAdapter = {
 
   async uploadMedia(wallId, authorUid, file, fileName) {
     const contentType = file.type || "application/octet-stream";
+    const authHeaders = await getAuthHeaders();
 
     // Step 1: Request upload strategy (Supabase free signed URL or local dev storage)
     const signRes = await fetch("/api/upload/sign", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({
         wallId,
         authorUid,
@@ -861,6 +1136,7 @@ export const firebaseAdapter: WallAdapter = {
         proxyForm.append("fileName", fileName);
         const proxyRes = await fetch("/api/upload/proxy", {
           method: "POST",
+          headers: authHeaders,
           body: proxyForm,
         });
         const proxyData = (await proxyRes.json()) as {
@@ -888,6 +1164,7 @@ export const firebaseAdapter: WallAdapter = {
     form.append("fileName", fileName);
     const localRes = await fetch("/api/upload/local", {
       method: "POST",
+      headers: authHeaders,
       body: form,
     });
     const localData = (await localRes.json()) as {
@@ -911,14 +1188,20 @@ export const firebaseAdapter: WallAdapter = {
       collection(db, "walls", wallId, "activities"),
       orderBy("createdAt", "desc")
     );
-    return onSnapshot(q, (snap) => {
-      cb(
-        snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<LiveActivity, "id">),
-        }))
-      );
-    });
+    return onSnapshot(
+      q,
+      (snap) => {
+        cb(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<LiveActivity, "id">),
+          }))
+        );
+      },
+      (err) => {
+        console.error("subscribeActivities error:", err);
+      }
+    );
   },
 
   async createActivity(wallId, input) {
@@ -936,6 +1219,8 @@ export const firebaseAdapter: WallAdapter = {
       allowMultiple: input.allowMultiple,
       correctOptions: input.correctOptions,
       ratingMax: input.ratingMax,
+      hasCorrectOrder: input.hasCorrectOrder,
+      dragDropConfig: input.dragDropConfig,
       status: "active",
       createdAt: now,
       updatedAt: now,
@@ -981,10 +1266,10 @@ export const firebaseAdapter: WallAdapter = {
     const resSnap = await getDocs(
       collection(db, "walls", wallId, "activities", activityId, "responses")
     );
-    const batch = writeBatch(db);
-    resSnap.docs.forEach((d) => batch.delete(d.ref));
-    batch.delete(doc(db, "walls", wallId, "activities", activityId));
-    await batch.commit();
+    const ops: Array<(b: ReturnType<typeof writeBatch>) => void> =
+      resSnap.docs.map((d) => (b) => b.delete(d.ref));
+    ops.push((b) => b.delete(doc(db, "walls", wallId, "activities", activityId)));
+    await commitOpsInChunks(db, ops);
   },
 
   subscribeActivityResponses(wallId, activityId, cb) {
@@ -998,6 +1283,9 @@ export const firebaseAdapter: WallAdapter = {
             ...(d.data() as Omit<LiveActivityResponse, "uid">),
           }))
         );
+      },
+      (err) => {
+        console.error("subscribeActivityResponses error:", err);
       }
     );
   },
@@ -1033,23 +1321,8 @@ export const firebaseAdapter: WallAdapter = {
     const { uid, ...rest } = response;
     const now = Date.now();
     const respRef = doc(db, "walls", wallId, "activities", activityId, "responses", uid);
-
-    let prevAwarded = 0;
-    let isFirstResponse = true;
+    const pRef = doc(db, "walls", wallId, "participants", uid);
     const shouldAward = options?.awardPoints !== false;
-
-    if (shouldAward) {
-      try {
-        const existingSnap = await getDoc(respRef);
-        if (existingSnap.exists()) {
-          isFirstResponse = false;
-          const prevData = existingSnap.data() as Partial<LiveActivityResponse>;
-          prevAwarded = prevData.awardedPoints || 0;
-        }
-      } catch {
-        // ignore read failure
-      }
-    }
 
     const targetPoints = shouldAward
       ? response.isCorrect === true
@@ -1057,35 +1330,42 @@ export const firebaseAdapter: WallAdapter = {
         : POINTS_PER_ACTIVITY
       : 0;
 
-    await setDoc(
-      respRef,
-      stripUndefined({
-        ...rest,
-        awardedPoints: shouldAward ? targetPoints : undefined,
-        updatedAt: now,
-      } as Record<string, unknown>)
-    );
+    let delta = 0;
+    let isFirstResponse = true;
 
-    if (shouldAward) {
-      const delta = targetPoints - prevAwarded;
-      if (delta !== 0 || isFirstResponse) {
-        try {
-          const pRef = doc(db, "walls", wallId, "participants", uid);
-          const pSnap = await getDoc(pRef);
+    await runTransaction(db, async (tx) => {
+      const existingSnap = await tx.get(respRef);
+      const prevAwarded = existingSnap.exists()
+        ? (existingSnap.data() as Partial<LiveActivityResponse>).awardedPoints || 0
+        : 0;
+      isFirstResponse = !existingSnap.exists();
+      delta = shouldAward ? targetPoints - prevAwarded : 0;
+
+      tx.set(
+        respRef,
+        stripUndefined({
+          ...rest,
+          awardedPoints: shouldAward ? targetPoints : undefined,
+          updatedAt: now,
+        } as Record<string, unknown>)
+      );
+    });
+
+    if (shouldAward && (delta !== 0 || isFirstResponse)) {
+      try {
+        await runTransaction(db, async (tx) => {
+          const pSnap = await tx.get(pRef);
           if (pSnap.exists()) {
             const cur = pSnap.data() as Participant;
-            const nextScore = Math.max(0, (cur.score || 0) + delta);
-            const nextActPts = Math.max(0, (cur.activityPoints || 0) + delta);
-            const nextActCount = (cur.activityCount || 0) + (isFirstResponse ? 1 : 0);
-            await updateDoc(pRef, {
+            tx.update(pRef, {
               nickname: response.authorName || cur.nickname,
               lastActiveAt: now,
-              score: nextScore,
-              activityCount: nextActCount,
-              activityPoints: nextActPts,
+              score: Math.max(0, (cur.score || 0) + delta),
+              activityCount: (cur.activityCount || 0) + (isFirstResponse ? 1 : 0),
+              activityPoints: Math.max(0, (cur.activityPoints || 0) + delta),
             });
           } else {
-            await setDoc(pRef, {
+            tx.set(pRef, {
               nickname: response.authorName || "學員",
               joinedAt: now,
               lastActiveAt: now,
@@ -1099,11 +1379,136 @@ export const firebaseAdapter: WallAdapter = {
               bonusPoints: 0,
             });
           }
-        } catch {
-          // Non-fatal: response already saved
-        }
+        });
+      } catch {
+        // Non-fatal: response already saved
       }
     }
+  },
+
+  async gradeActivityResponse(wallId, activityId, uid, isCorrect) {
+    const db = requireDb();
+    const now = Date.now();
+    const respRef = doc(db, "walls", wallId, "activities", activityId, "responses", uid);
+    const pRef = doc(db, "walls", wallId, "participants", uid);
+
+    await runTransaction(db, async (tx) => {
+      const respSnap = await tx.get(respRef);
+      if (!respSnap.exists()) return;
+      const respData = respSnap.data() as Omit<LiveActivityResponse, "uid">;
+      const prevAwarded =
+        typeof respData.awardedPoints === "number"
+          ? respData.awardedPoints
+          : POINTS_PER_ACTIVITY;
+      const targetPoints =
+        isCorrect === true ? POINTS_PER_CHOICE_CORRECT : POINTS_PER_ACTIVITY;
+      const delta = targetPoints - prevAwarded;
+
+      const pSnap = await tx.get(pRef);
+
+      tx.update(respRef, {
+        isCorrect: isCorrect === null ? deleteField() : isCorrect,
+        awardedPoints: targetPoints,
+        updatedAt: now,
+      });
+
+      if (delta !== 0 && pSnap.exists()) {
+        const cur = pSnap.data() as Omit<Participant, "uid">;
+        tx.update(pRef, {
+          score: Math.max(0, (cur.score || 0) + delta),
+          activityPoints: Math.max(0, (cur.activityPoints || 0) + delta),
+          lastActiveAt: now,
+        });
+      }
+    });
+  },
+
+  subscribeQuestionBank(wallId, cb) {
+    const db = requireDb();
+    const q = query(
+      collection(db, "walls", wallId, "questionBank"),
+      orderBy("order", "asc")
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<QuestionBankItem, "id">),
+          }))
+          .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.createdAt - b.createdAt);
+        cb(list);
+      },
+      () => {
+        // Non-instructors or undeployed rules fallback silently to empty list
+        cb([]);
+      }
+    );
+  },
+
+  async createQuestionBankItem(wallId, input) {
+    const db = requireDb();
+    const now = Date.now();
+    const itemId = generateId("qb");
+    const item: QuestionBankItem = {
+      id: itemId,
+      wallId,
+      type: input.type,
+      title: input.title.trim(),
+      prompt: input.prompt?.trim() || undefined,
+      screenshotUrl: input.screenshotUrl || undefined,
+      options: input.options,
+      allowMultiple: input.allowMultiple,
+      correctOptions: input.correctOptions,
+      ratingMax: input.ratingMax,
+      hasCorrectOrder: input.hasCorrectOrder,
+      dragDropConfig: input.dragDropConfig,
+      teacherNote: input.teacherNote?.trim() || undefined,
+      order: typeof input.order === "number" ? input.order : now,
+      launchedCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const { id: _id, ...payload } = item;
+    await setDoc(
+      doc(db, "walls", wallId, "questionBank", itemId),
+      stripUndefined(payload as unknown as Record<string, unknown>)
+    );
+    return item;
+  },
+
+  async updateQuestionBankItem(wallId, itemId, patch) {
+    const db = requireDb();
+    const now = Date.now();
+    const updates: Record<string, unknown> = { updatedAt: now };
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined) continue;
+      if (v === null) {
+        updates[k] = deleteField();
+      } else {
+        updates[k] = stripUndefinedValue(v);
+      }
+    }
+    await updateDoc(doc(db, "walls", wallId, "questionBank", itemId), updates);
+  },
+
+  async deleteQuestionBankItem(wallId, itemId) {
+    const db = requireDb();
+    await deleteDoc(doc(db, "walls", wallId, "questionBank", itemId));
+  },
+
+  async reorderQuestionBank(wallId, orderedItemIds) {
+    const db = requireDb();
+    const now = Date.now();
+    const batch = writeBatch(db);
+    orderedItemIds.forEach((id, idx) => {
+      batch.update(doc(db, "walls", wallId, "questionBank", id), {
+        order: idx,
+        updatedAt: now,
+      });
+    });
+    await batch.commit();
   },
 
   subscribeDanmaku(wallId, cb, limitCount = 60) {
@@ -1113,14 +1518,20 @@ export const firebaseAdapter: WallAdapter = {
       orderBy("createdAt", "desc"),
       limit(limitCount)
     );
-    return onSnapshot(q, (snap) => {
-      cb(
-        snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<DanmakuMessage, "id">),
-        }))
-      );
-    });
+    return onSnapshot(
+      q,
+      (snap) => {
+        cb(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<DanmakuMessage, "id">),
+          }))
+        );
+      },
+      (err) => {
+        console.error("subscribeDanmaku error:", err);
+      }
+    );
   },
 
   async getAllDanmakuForWall(wallId) {
@@ -1128,7 +1539,7 @@ export const firebaseAdapter: WallAdapter = {
     const q = query(
       collection(db, "walls", wallId, "danmaku"),
       orderBy("createdAt", "asc"),
-      limit(300)
+      limit(1000)
     );
     const snap = await getDocs(q);
     return snap.docs.map((d) => ({
@@ -1207,10 +1618,16 @@ export const firebaseAdapter: WallAdapter = {
 
   subscribeTakeaway(wallId, kind, cb) {
     const db = requireDb();
-    return onSnapshot(doc(db, "walls", wallId, "takeaways", kind), (snap) => {
-      if (!snap.exists()) cb(null);
-      else cb(snap.data() as TakeawayDoc);
-    });
+    return onSnapshot(
+      doc(db, "walls", wallId, "takeaways", kind),
+      (snap) => {
+        if (!snap.exists()) cb(null);
+        else cb(snap.data() as TakeawayDoc);
+      },
+      (err) => {
+        console.error("subscribeTakeaway error:", err);
+      }
+    );
   },
 
   async saveTakeawayDraft(wallId, takeawayDoc) {
@@ -1239,10 +1656,7 @@ export const firebaseAdapter: WallAdapter = {
       doc(db, "walls", wallId, "takeaways", "published"),
       stripUndefined(published as unknown as Record<string, unknown>)
     );
-    batch.set(
-      doc(db, "walls", wallId, "takeaways", "draft"),
-      stripUndefined({ ...published, status: "draft" } as unknown as Record<string, unknown>)
-    );
+    // Keep takeaways/draft untouched so private instructorMarkdown is never wiped on publish
     batch.update(doc(db, "walls", wallId), {
       takeawayStatus: "published",
       status: "dismissed",

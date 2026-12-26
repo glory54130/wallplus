@@ -1,4 +1,5 @@
 import type { AttachmentType, PostAttachment } from "@/types/wallplus";
+import { getAuthHeaders } from "@/lib/client-auth-header";
 import {
   extractGoogleDriveFileId,
   extractYouTubeId,
@@ -258,9 +259,10 @@ export async function resolveSmartInputToAttachment(
 
   // 9. Standard Webpage Link (fetch OpenGraph preview metadata)
   try {
+    const authHeaders = await getAuthHeaders();
     const res = await fetch("/api/link-preview", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({ url: normalized }),
     });
     if (res.ok) {

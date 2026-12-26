@@ -45,7 +45,39 @@ export type LiveActivityType =
   | "short_answer"
   | "rating"
   | "hotspot"
-  | "handwriting";
+  | "handwriting"
+  | "ordering"
+  | "drag_drop";
+
+export interface DragDropItem {
+  id: string;
+  label: string;
+  imageUrl?: string;
+  color?: string;
+}
+
+export interface DragDropZone {
+  id: string;
+  label: string;
+  /** Normalized 0..1 coordinates relative to the background image */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Single-item correct answer (1-to-1 blank mode) */
+  correctItemId?: string;
+  /** Multi-item correct answers (category/classification mode — order-independent!) */
+  correctItemIds?: string[];
+}
+
+export interface DragDropConfig {
+  items: DragDropItem[];
+  zones: DragDropZone[];
+  /** Allow dragging the same item into multiple zones (e.g. _i_e / _o_e) */
+  reusableItems: boolean;
+  /** "single" = 1 item per zone; "category" = multiple items per zone, order-independent */
+  mode?: "single" | "category";
+}
 
 export type LiveActivityStatus = "active" | "revealed" | "closed";
 
@@ -55,10 +87,22 @@ export interface LiveActivitySummary {
   averageRating?: number;
   ratingDistribution?: Record<string, number>;
   correctRate?: number;
+  gradedCount?: number;
   hotspots?: Array<{ x: number; y: number; authorName: string }>;
   topWords?: Array<{ text: string; count: number }>;
   sampleTexts?: Array<{ authorName: string; text: string }>;
-  sampleDrawings?: Array<{ authorName: string; imageUrl: string }>;
+  sampleDrawings?: Array<{
+    uid?: string;
+    authorName: string;
+    imageUrl: string;
+    isCorrect?: boolean;
+  }>;
+  orderingRanks?: Array<{
+    item: string;
+    avgRank: number;
+    firstPlaceCount: number;
+  }>;
+  zoneStats?: Record<string, Record<string, number>>;
   updatedAt: number;
 }
 
@@ -73,12 +117,36 @@ export interface LiveActivity {
   allowMultiple?: boolean;
   correctOptions?: string[];
   ratingMax?: 5 | 10;
+  hasCorrectOrder?: boolean;
+  dragDropConfig?: DragDropConfig;
   status: LiveActivityStatus;
   summary?: LiveActivitySummary;
   archivedToSectionId?: string;
   createdAt: number;
   updatedAt: number;
   closedAt?: number;
+}
+
+export interface QuestionBankItem {
+  id: string;
+  wallId: string;
+  type: LiveActivityType;
+  title: string;
+  prompt?: string;
+  screenshotUrl?: string;
+  options?: string[];
+  allowMultiple?: boolean;
+  correctOptions?: string[];
+  ratingMax?: 5 | 10;
+  hasCorrectOrder?: boolean;
+  dragDropConfig?: DragDropConfig;
+  /** Instructor-only private note (never shown to students; hidden by default in projector-safe mode) */
+  teacherNote?: string;
+  order: number;
+  launchedCount?: number;
+  lastLaunchedAt?: number;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface LiveActivityResponse {
@@ -89,6 +157,7 @@ export interface LiveActivityResponse {
   rating?: number;
   point?: { x: number; y: number };
   drawingUrl?: string;
+  zoneAssignments?: Record<string, string>;
   isCorrect?: boolean;
   awardedPoints?: number;
   updatedAt: number;
@@ -320,7 +389,7 @@ export const WALL_THEMES: WallTheme[] = [
     id: "wp-botanical-leaves",
     name: "森系綠葉",
     bgClass: "bg-emerald-950",
-    imageUrl: "/wallpapers/botanical-leaves.jpg",
+    imageUrl: "/wallpapers/botanical-leaves.webp",
     accentHex: "#10b981",
     isLight: false,
   },
@@ -328,7 +397,7 @@ export const WALL_THEMES: WallTheme[] = [
     id: "wp-pastel-clouds",
     name: "晨光雲朵",
     bgClass: "bg-sky-100",
-    imageUrl: "/wallpapers/pastel-clouds.jpg",
+    imageUrl: "/wallpapers/pastel-clouds.webp",
     accentHex: "#38bdf8",
     isLight: true,
   },
@@ -336,7 +405,7 @@ export const WALL_THEMES: WallTheme[] = [
     id: "wp-watercolor-meadow",
     name: "日系水彩",
     bgClass: "bg-teal-50",
-    imageUrl: "/wallpapers/watercolor-meadow.jpg",
+    imageUrl: "/wallpapers/watercolor-meadow.webp",
     accentHex: "#14b8a6",
     isLight: true,
   },
@@ -344,7 +413,7 @@ export const WALL_THEMES: WallTheme[] = [
     id: "wp-warm-studio-wood",
     name: "北歐木紋",
     bgClass: "bg-amber-50",
-    imageUrl: "/wallpapers/warm-studio-wood.jpg",
+    imageUrl: "/wallpapers/warm-studio-wood.webp",
     accentHex: "#d97706",
     isLight: true,
   },
@@ -352,7 +421,7 @@ export const WALL_THEMES: WallTheme[] = [
     id: "wp-sunny-bokeh",
     name: "陽光林影",
     bgClass: "bg-lime-50",
-    imageUrl: "/wallpapers/sunny-botanical-bokeh.jpg",
+    imageUrl: "/wallpapers/sunny-botanical-bokeh.webp",
     accentHex: "#65a30d",
     isLight: true,
   },
@@ -360,7 +429,7 @@ export const WALL_THEMES: WallTheme[] = [
     id: "wp-pastel-geo",
     name: "北歐幾何",
     bgClass: "bg-rose-50",
-    imageUrl: "/wallpapers/pastel-geometric.jpg",
+    imageUrl: "/wallpapers/pastel-geometric.webp",
     accentHex: "#f43f5e",
     isLight: true,
   },

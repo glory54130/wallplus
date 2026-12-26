@@ -204,10 +204,10 @@ export function PostComposerModal({
     if (!files.length) return;
     setErrorMsg("");
 
-    // Multiple images -> automatically create Album!
+    // Multiple images -> automatically create Album (max 10 to match Firestore rules)
     const imageFiles = files.filter((f) => f.type.startsWith("image/"));
     if (files.length > 1 && imageFiles.length >= 2) {
-      const limited = imageFiles.slice(0, 12);
+      const limited = imageFiles.slice(0, 10);
       for (const f of limited) {
         if (f.size > MAX_UPLOAD_BYTES) {
           setErrorMsg(`檔案「${f.name}」超過 ${formatFileSize(MAX_UPLOAD_BYTES)} 上限。`);

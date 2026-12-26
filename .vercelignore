@@ -1,1 +1,11 @@
 desktop-overlay
+.env*
+!.env.example
+supabase pw.txt
+.firebaserc
+.firebase
+public/uploads
+tsconfig.tsbuildinfo
+*.pem
+*.key
+scripts/

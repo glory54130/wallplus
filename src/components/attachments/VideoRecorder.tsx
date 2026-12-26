@@ -63,18 +63,39 @@ export function VideoRecorder({ onRecorded, onCancel }: VideoRecorderProps) {
   };
 
   useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        recorderRef.current.onstop = null;
+        recorderRef.current.ondataavailable = null;
+        try {
+          recorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      stopTracks();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!recording) return;
     const timer = setInterval(() => {
-      setElapsed((prev) => {
-        const next = prev + 1;
-        if (next >= MAX_RECORDING_SECONDS) {
-          stopRecording();
-        }
-        return next;
-      });
+      setElapsed((prev) => prev + 1);
     }, 1000);
     return () => clearInterval(timer);
   }, [recording]);
+
+  useEffect(() => {
+    if (recording && elapsed >= MAX_RECORDING_SECONDS) {
+      stopRecording();
+    }
+  }, [recording, elapsed]);
 
   const startRecording = () => {
     if (!streamRef.current) return;

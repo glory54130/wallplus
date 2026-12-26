@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import os from "node:os";
 
 export async function GET() {
+  if (process.env.NODE_ENV === "production" || process.env.VERCEL === "1") {
+    return NextResponse.json({ lanIp: null });
+  }
+
   const nets = os.networkInterfaces();
   let lanIp: string | null = null;
 
@@ -9,7 +13,6 @@ export async function GET() {
     const entries = nets[name] || [];
     for (const net of entries) {
       if (net.family === "IPv4" && !net.internal) {
-        // Prefer typical private LAN ranges (192.168.x.x or 10.x.x.x)
         if (net.address.startsWith("192.168.") || net.address.startsWith("10.")) {
           lanIp = net.address;
           break;

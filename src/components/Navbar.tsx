@@ -30,7 +30,7 @@ export function Navbar({
   const isInstructor = Boolean(user?.isInstructor) && !forceStudentView;
 
   return (
-    <header className="no-print sticky top-0 z-40 border-b border-white/10 bg-slate-950/85 text-white backdrop-blur-md">
+    <header className="no-print sticky top-0 z-40 border-b border-purple-200/70 bg-white/85 text-slate-800 backdrop-blur-md">
       <div
         className={`mx-auto flex items-center justify-between gap-3 px-4 ${
           compact ? "h-11 max-w-full" : "h-16 max-w-7xl"
@@ -47,14 +47,14 @@ export function Navbar({
             />
             <div className="leading-tight">
               <span
-                className={`font-bold tracking-tight text-white ${
+                className={`font-extrabold tracking-tight text-slate-900 ${
                   compact ? "text-base" : "text-lg"
                 }`}
               >
                 Wallplus
               </span>
               {!compact && (
-                <span className="ml-2 hidden rounded-full bg-indigo-500/20 px-2 py-0.5 text-[11px] font-medium text-indigo-200 sm:inline-block">
+                <span className="ml-2 hidden rounded-full bg-purple-100 px-2.5 py-0.5 text-[11px] font-bold text-purple-700 sm:inline-block">
                   互動教學協作牆
                 </span>
               )}
@@ -63,8 +63,8 @@ export function Navbar({
 
           {/* Show Demo Mode notice ONLY to authenticated instructor or on non-student admin/home pages */}
           {isDemoMode && isInstructor && (
-            <span className="hidden items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-500/15 px-2.5 py-1 text-xs text-amber-200 md:inline-flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />
+            <span className="hidden items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 md:inline-flex">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
               本機展示模式（尚未連線 Firebase）
             </span>
           )}
@@ -77,9 +77,9 @@ export function Navbar({
           {isInstructor && (
             <Link
               href="/admin"
-              className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-sm font-medium text-slate-100 transition hover:bg-white/15"
+              className="flex items-center gap-1.5 rounded-full border border-purple-300 bg-purple-100 px-3.5 py-1.5 text-sm font-bold text-purple-950 transition hover:bg-purple-200"
             >
-              <LayoutGrid className="h-4 w-4 text-indigo-300" />
+              <LayoutGrid className="h-4 w-4 text-purple-700" />
               <span className="hidden sm:inline">講師後台</span>
             </Link>
           )}
@@ -87,10 +87,10 @@ export function Navbar({
           {user ? (
             <div className="flex items-center gap-2">
               <div
-                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium ${
+                className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ${
                   isInstructor
-                    ? "border border-indigo-400/30 bg-indigo-500/25 text-indigo-200"
-                    : "border border-emerald-400/30 bg-emerald-500/20 text-emerald-200"
+                    ? "border border-pink-300 bg-pink-100 text-pink-950"
+                    : "border border-emerald-300 bg-emerald-100 text-emerald-950"
                 }`}
               >
                 {isInstructor ? (
@@ -103,7 +103,7 @@ export function Navbar({
               <button
                 type="button"
                 onClick={() => logout()}
-                className="rounded-lg p-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
+                className="rounded-full p-1.5 text-slate-600 transition hover:bg-rose-100 hover:text-rose-800"
                 title={isInstructor ? "登出講師帳號" : "切換暱稱／登出"}
               >
                 <LogOut className="h-4 w-4" />
@@ -115,9 +115,9 @@ export function Navbar({
               <button
                 type="button"
                 onClick={() => signInAsInstructor()}
-                className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm transition hover:bg-indigo-500"
+                className="flex items-center gap-1.5 rounded-full border border-purple-300 bg-purple-100 px-4 py-1.5 text-sm font-bold text-purple-950 transition hover:bg-purple-200"
               >
-                <LogIn className="h-4 w-4" />
+                <LogIn className="h-4 w-4 text-purple-800" />
                 <span>講師登入</span>
               </button>
             )

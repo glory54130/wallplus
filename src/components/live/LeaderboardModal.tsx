@@ -103,7 +103,7 @@ export function LeaderboardModal({
             <span>彈幕 <b>+{POINTS_PER_DANMAKU}</b></span>
             <span>按讚 <b>+{POINTS_PER_LIKE}</b></span>
             <span>即時互動回應 <b>+{POINTS_PER_ACTIVITY}</b></span>
-            <span className="text-emerald-700">正解選擇題答對 <b>+{POINTS_PER_CHOICE_CORRECT}</b></span>
+            <span className="text-emerald-700">選擇／排序／電寫答對 <b>+{POINTS_PER_CHOICE_CORRECT}</b></span>
             <span>抽籤有回答 <b>+{POINTS_PER_DRAW_ANSWER}</b></span>
             <span className="text-rose-700">搶答成功 <b>+{POINTS_PER_BUZZER_WIN}</b></span>
           </div>

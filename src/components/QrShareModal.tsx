@@ -15,6 +15,7 @@ import {
   Wifi,
   X,
 } from "lucide-react";
+import { getAuthHeaders } from "@/lib/client-auth-header";
 
 interface QrShareModalProps {
   open: boolean;
@@ -210,9 +211,10 @@ export function QrShareModal({
     setShortenError("");
     setShortening(true);
     try {
+      const authHeaders = await getAuthHeaders();
       const res = await fetch("/api/shorten", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
           url: canonicalShortTarget || effectiveUrl,
           customAlias: customAlias.trim() || undefined,

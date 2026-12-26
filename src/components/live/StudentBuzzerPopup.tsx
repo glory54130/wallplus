@@ -18,6 +18,7 @@ export function StudentBuzzerPopup({
   onNeedJoin,
 }: StudentBuzzerPopupProps) {
   const [claiming, setClaiming] = useState(false);
+  const [claimError, setClaimError] = useState("");
 
   if (buzzer.status === "closed") return null;
 
@@ -30,8 +31,11 @@ export function StudentBuzzerPopup({
     }
     if (claiming || buzzer.status !== "open") return;
     setClaiming(true);
+    setClaimError("");
     try {
       await onClaim();
+    } catch (err) {
+      setClaimError(err instanceof Error ? err.message : "搶答失敗，請再試一次");
     } finally {
       setClaiming(false);
     }
@@ -40,6 +44,11 @@ export function StudentBuzzerPopup({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
       <div className="w-full max-w-sm rounded-3xl border border-white/20 bg-white p-7 text-center text-slate-900 shadow-2xl">
+        {claimError && (
+          <p className="mb-3 rounded-xl bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700">
+            {claimError}
+          </p>
+        )}
         {buzzer.status === "open" ? (
           <div className="space-y-4">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-3 py-1 text-xs font-extrabold text-rose-700">

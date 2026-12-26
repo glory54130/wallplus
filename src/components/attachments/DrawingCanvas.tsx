@@ -408,27 +408,37 @@ export function DrawingCanvas({
     if (!canvas || exporting || busy) return;
     setExporting(true);
 
-    const maxDim = 1600;
-    const scale = Math.min(1, maxDim / Math.max(canvas.width, canvas.height, 1));
-    let sourceCanvas = canvas;
+    try {
+      const maxDim = 1080;
+      const scale = Math.min(1, maxDim / Math.max(canvas.width, canvas.height, 1));
+      let sourceCanvas = canvas;
 
-    if (scale < 1) {
-      const out = document.createElement("canvas");
-      out.width = Math.round(canvas.width * scale);
-      out.height = Math.round(canvas.height * scale);
-      const ctx = out.getContext("2d");
-      if (ctx) {
-        ctx.drawImage(canvas, 0, 0, out.width, out.height);
-        sourceCanvas = out;
+      if (scale < 1) {
+        const out = document.createElement("canvas");
+        out.width = Math.round(canvas.width * scale);
+        out.height = Math.round(canvas.height * scale);
+        const ctx = out.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(canvas, 0, 0, out.width, out.height);
+          sourceCanvas = out;
+        }
       }
-    }
 
-    sourceCanvas.toBlob((blob) => {
+      // Export as compact JPEG (~40-75 KB vs 500-1500 KB PNG) so 400+ students stay fast & within storage/egress budgets
+      sourceCanvas.toBlob(
+        (blob) => {
+          setExporting(false);
+          if (blob) {
+            onSaved(blob, `drawing_${Date.now()}.jpg`);
+          }
+        },
+        "image/jpeg",
+        0.74
+      );
+    } catch {
       setExporting(false);
-      if (blob) {
-        onSaved(blob, `drawing_${Date.now()}.png`);
-      }
-    }, "image/png");
+      alert("畫布匯出失敗（若底圖為外部網址可能受跨域安全限制），請改用截圖或本機上傳圖片。");
+    }
   };
 
   const isDarkUi = canvasBg === "black";

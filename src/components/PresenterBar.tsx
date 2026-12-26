@@ -5,8 +5,6 @@ import Link from "next/link";
 import {
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
-  Bell,
-  BellRing,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -52,9 +50,6 @@ interface PresenterBarProps {
   hasActiveActivity?: boolean;
   onOpenDanmakuDrawer?: () => void;
   danmakuCount?: number;
-  unreadDanmakuCount?: number;
-  onToggleDanmakuNotify?: () => void;
-  isDanmakuNotifyEnabled?: boolean;
   onOpenGames?: () => void;
   hasActiveBuzzer?: boolean;
   onOpenLeaderboard?: () => void;
@@ -80,9 +75,6 @@ export function PresenterBar({
   hasActiveActivity = false,
   onOpenDanmakuDrawer,
   danmakuCount = 0,
-  unreadDanmakuCount = 0,
-  onToggleDanmakuNotify,
-  isDanmakuNotifyEnabled = false,
   onOpenGames,
   hasActiveBuzzer = false,
   onOpenLeaderboard,
@@ -106,28 +98,28 @@ export function PresenterBar({
   const hasNextHidden = sorted.some((s) => s.visibility === "hidden");
 
   return (
-    <div className="no-print border-b border-white/10 bg-slate-900/80 px-4 py-2 text-white backdrop-blur-md">
+    <div className="no-print border-b border-purple-200/80 bg-[#FFFDF7]/95 px-4 py-2 text-slate-800 shadow-xs backdrop-blur-md">
       <div className="mx-auto flex max-w-full flex-col gap-2">
         {/* Compact single-row controls */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center overflow-hidden rounded-lg border border-white/15 bg-white/5">
+            <div className="flex items-center overflow-hidden rounded-full border border-purple-300 bg-white">
               <button
                 type="button"
                 onClick={onStepPrev}
                 disabled={visibleCount <= 1 || wall.status === "dismissed"}
-                className="flex items-center gap-0.5 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex items-center gap-0.5 px-3 py-1 text-xs font-bold text-slate-700 transition hover:bg-purple-50 disabled:cursor-not-allowed disabled:opacity-40"
                 title="退回上一步驟"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 上一步
               </button>
-              <div className="h-4 w-px bg-white/15" />
+              <div className="h-4 w-px bg-purple-200" />
               <button
                 type="button"
                 onClick={onStepNext}
                 disabled={!hasNextHidden || wall.status === "dismissed"}
-                className="flex items-center gap-0.5 bg-indigo-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:opacity-50"
+                className="flex items-center gap-0.5 bg-purple-100 px-3.5 py-1 text-xs font-extrabold text-purple-950 transition hover:bg-purple-200 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                 title="像放映 PPT 一樣，開放下一個隱藏區段給學員"
               >
                 顯示下一步
@@ -135,17 +127,17 @@ export function PresenterBar({
               </button>
             </div>
 
-            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] text-slate-300 hover:bg-white/10">
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-purple-100/60">
               <input
                 type="checkbox"
                 checked={wall.autoLockPrevious}
                 onChange={(e) => onToggleAutoLock(e.target.checked)}
-                className="h-3 w-3 accent-indigo-500"
+                className="h-3 w-3 accent-purple-600"
               />
               自動鎖定上一區段
             </label>
 
-            <span className="hidden text-[11px] text-slate-400 lg:inline">
+            <span className="hidden text-[11px] font-semibold text-slate-600 lg:inline">
               {visibleCount}/{sorted.length} 區段 · {participantCount} 人 · {postCount} 貼文
             </span>
           </div>
@@ -155,15 +147,15 @@ export function PresenterBar({
               <button
                 type="button"
                 onClick={onOpenLiveStudio}
-                className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold shadow-sm transition ${
+                className={`flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-extrabold transition ${
                   hasActiveActivity
-                    ? "bg-gradient-to-r from-emerald-500 to-teal-500 text-white ring-2 ring-emerald-300/60"
-                    : "bg-gradient-to-r from-amber-500 to-rose-500 text-white hover:brightness-110"
+                    ? "border-emerald-400 bg-emerald-100 text-emerald-950 ring-2 ring-emerald-200"
+                    : "border-rose-300 bg-rose-100 text-rose-950 hover:bg-rose-200"
                 }`}
-                title="截取簡報畫面或直接出即時互動題（投票／選擇／問答文字雲／評分／圖上點選／電寫）"
+                title="管理課前備課題庫，或即時出題（投票／選擇／問答／評分／圖上點選／電寫／拖曳排序／圖上配對）"
               >
                 <Zap className="h-3.5 w-3.5" />
-                {hasActiveActivity ? "互動進行中" : "截圖出題"}
+                {hasActiveActivity ? "互動進行中" : "題庫／出題"}
               </button>
             )}
 
@@ -171,43 +163,14 @@ export function PresenterBar({
               <button
                 type="button"
                 onClick={onOpenDanmakuDrawer}
-                className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-100 transition hover:bg-white/15"
+                className="flex items-center gap-1 rounded-full border border-sky-300 bg-sky-100 px-3 py-1 text-xs font-bold text-sky-950 transition hover:bg-sky-200"
                 title="管理課堂彈幕提問與即時文字雲"
               >
-                <MessageSquare className="h-3.5 w-3.5 text-sky-300" />
+                <MessageSquare className="h-3.5 w-3.5 text-sky-700" />
                 彈幕
                 {danmakuCount > 0 && (
-                  <span className="rounded-full bg-indigo-500 px-1.5 text-[10px] font-extrabold text-white">
+                  <span className="rounded-full bg-sky-200 px-1.5 text-[10px] font-extrabold text-sky-950">
                     {danmakuCount}
-                  </span>
-                )}
-              </button>
-            )}
-
-            {onToggleDanmakuNotify && (
-              <button
-                type="button"
-                onClick={
-                  isDanmakuNotifyEnabled && unreadDanmakuCount > 0 && onOpenDanmakuDrawer
-                    ? onOpenDanmakuDrawer
-                    : onToggleDanmakuNotify
-                }
-                className={`relative flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                  isDanmakuNotifyEnabled
-                    ? "bg-emerald-600 text-white ring-2 ring-emerald-300/60"
-                    : "border border-cyan-400/35 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25"
-                }`}
-                title="開啟背景系統通知：播放 PowerPoint 或縮小視窗時，學員發問會在右下角彈出提醒；有新提問時顯示紅點，點擊直接查看！"
-              >
-                {isDanmakuNotifyEnabled ? (
-                  <BellRing className={`h-3.5 w-3.5 ${unreadDanmakuCount > 0 ? "animate-bounce" : ""}`} />
-                ) : (
-                  <Bell className="h-3.5 w-3.5" />
-                )}
-                {isDanmakuNotifyEnabled ? "提問通知中" : "提問通知"}
-                {unreadDanmakuCount > 0 && (
-                  <span className="ml-0.5 inline-flex items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.2 text-[10px] font-black text-white shadow">
-                    +{unreadDanmakuCount}
                   </span>
                 )}
               </button>
@@ -217,14 +180,14 @@ export function PresenterBar({
               <button
                 type="button"
                 onClick={onOpenGames}
-                className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                className={`flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition ${
                   hasActiveBuzzer
-                    ? "bg-rose-600 text-white ring-2 ring-rose-300/70"
-                    : "border border-amber-400/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                    ? "border-rose-400 bg-rose-200 text-rose-950 ring-2 ring-rose-300"
+                    : "border-amber-300 bg-amber-100 text-amber-950 hover:bg-amber-200"
                 }`}
                 title="隨機抽籤點人與全班即時搶答"
               >
-                <Dices className="h-3.5 w-3.5" />
+                <Dices className="h-3.5 w-3.5 text-amber-800" />
                 {hasActiveBuzzer ? "搶答進行中" : "抽籤／搶答"}
               </button>
             )}
@@ -233,10 +196,10 @@ export function PresenterBar({
               <button
                 type="button"
                 onClick={onOpenLeaderboard}
-                className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-100 transition hover:bg-white/15"
+                className="flex items-center gap-1 rounded-full border border-yellow-300 bg-yellow-100 px-3 py-1 text-xs font-bold text-amber-950 transition hover:bg-yellow-200"
                 title="查看即時積分排行榜與手動加分"
               >
-                <Trophy className="h-3.5 w-3.5 text-amber-300" />
+                <Trophy className="h-3.5 w-3.5 text-amber-700" />
                 排行榜
               </button>
             )}
@@ -244,10 +207,10 @@ export function PresenterBar({
             <Link
               href={`/wall/${wall.id}/live`}
               target="_blank"
-              className="flex items-center gap-1 rounded-lg border border-violet-400/30 bg-violet-500/15 px-2.5 py-1 text-xs font-medium text-violet-200 transition hover:bg-violet-500/25"
+              className="flex items-center gap-1 rounded-full border border-violet-300 bg-violet-100 px-3 py-1 text-xs font-bold text-violet-950 transition hover:bg-violet-200"
               title="開啟全螢幕大屏投影頁（支援飛彈幕、即時文字雲與互動統計，適合雙螢幕投放）"
             >
-              <Tv className="h-3.5 w-3.5" />
+              <Tv className="h-3.5 w-3.5 text-violet-700" />
               大屏投影
             </Link>
 
@@ -255,10 +218,10 @@ export function PresenterBar({
               <button
                 type="button"
                 onClick={onPreviewStudent}
-                className="flex items-center gap-1 rounded-lg border border-sky-400/30 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-200 transition hover:bg-sky-500/25"
+                className="flex items-center gap-1 rounded-full border border-teal-300 bg-teal-100 px-3 py-1 text-xs font-bold text-teal-950 transition hover:bg-teal-200"
                 title="預覽學員從連結進入時看到的純淨畫面"
               >
-                <Eye className="h-3.5 w-3.5" />
+                <Eye className="h-3.5 w-3.5 text-teal-700" />
                 學員預覽
               </button>
             )}
@@ -266,9 +229,9 @@ export function PresenterBar({
             <button
               type="button"
               onClick={onAddSection}
-              className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-100 transition hover:bg-white/15"
+              className="flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-3 py-1 text-xs font-bold text-slate-900 transition hover:bg-slate-200"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-3.5 w-3.5 text-slate-700" />
               新增區段
             </button>
 
@@ -280,17 +243,17 @@ export function PresenterBar({
                     wall.postSortOrder === "oldest" ? "newest" : "oldest"
                   )
                 }
-                className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-100 transition hover:bg-white/15"
+                className="flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-3 py-1 text-xs font-bold text-slate-900 transition hover:bg-slate-200"
                 title="切換貼文排序方式（即時同步給全體學員，釘選貼文仍置頂）"
               >
                 {wall.postSortOrder === "oldest" ? (
                   <>
-                    <ArrowUpNarrowWide className="h-3.5 w-3.5 text-amber-300" />
+                    <ArrowUpNarrowWide className="h-3.5 w-3.5 text-amber-700" />
                     最舊在上
                   </>
                 ) : (
                   <>
-                    <ArrowDownWideNarrow className="h-3.5 w-3.5 text-emerald-300" />
+                    <ArrowDownWideNarrow className="h-3.5 w-3.5 text-emerald-700" />
                     最新在上
                   </>
                 )}
@@ -302,10 +265,10 @@ export function PresenterBar({
                 <button
                   type="button"
                   onClick={() => setThemeOpen((v) => !v)}
-                  className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-100 transition hover:bg-white/15"
+                  className="flex items-center gap-1 rounded-full border border-pink-300 bg-pink-100 px-3 py-1 text-xs font-bold text-pink-950 transition hover:bg-pink-200"
                   title="即時更換牆面背景色系"
                 >
-                  <Palette className="h-3.5 w-3.5 text-pink-300" />
+                  <Palette className="h-3.5 w-3.5 text-pink-700" />
                   背景
                 </button>
 
@@ -401,9 +364,9 @@ export function PresenterBar({
             <button
               type="button"
               onClick={onOpenQr}
-              className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-100 transition hover:bg-white/15"
+              className="flex items-center gap-1 rounded-full border border-sky-300 bg-sky-100 px-3 py-1 text-xs font-bold text-sky-950 transition hover:bg-sky-200"
             >
-              <QrCode className="h-3.5 w-3.5 text-sky-300" />
+              <QrCode className="h-3.5 w-3.5 text-sky-700" />
               QR 分享
             </button>
 
@@ -412,17 +375,17 @@ export function PresenterBar({
                 <button
                   type="button"
                   onClick={onReopenClass}
-                  className="flex items-center gap-1 rounded-lg border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+                  className="flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-950 transition hover:bg-emerald-200"
                 >
-                  <Unlock className="h-3.5 w-3.5" />
+                  <Unlock className="h-3.5 w-3.5 text-emerald-700" />
                   恢復上課
                 </button>
                 <button
                   type="button"
                   onClick={onOpenTakeaway}
-                  className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 px-3 py-1 text-xs font-bold text-slate-950 shadow transition hover:brightness-110"
+                  className="flex items-center gap-1 rounded-full border border-orange-300 bg-orange-100 px-3.5 py-1 text-xs font-extrabold text-orange-950 transition hover:bg-orange-200"
                 >
-                  <GraduationCap className="h-3.5 w-3.5" />
+                  <GraduationCap className="h-3.5 w-3.5 text-orange-800" />
                   {wall.takeawayStatus === "published"
                     ? "Takeaway"
                     : "發佈 Takeaway"}
@@ -432,9 +395,9 @@ export function PresenterBar({
               <button
                 type="button"
                 onClick={onOpenTakeaway}
-                className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-rose-500 via-orange-500 to-amber-500 px-3 py-1 text-xs font-bold text-white shadow transition hover:brightness-110"
+                className="flex items-center gap-1 rounded-full border border-orange-300 bg-orange-100 px-3.5 py-1 text-xs font-extrabold text-orange-950 transition hover:bg-orange-200"
               >
-                <GraduationCap className="h-3.5 w-3.5" />
+                <GraduationCap className="h-3.5 w-3.5 text-orange-800" />
                 下課 · Takeaway
               </button>
             )}
@@ -452,10 +415,10 @@ export function PresenterBar({
                 : "hidden";
             const badgeStyles =
               sec.visibility === "open"
-                ? "border-emerald-400/45 bg-emerald-500/20 text-emerald-100"
+                ? "border-emerald-300 bg-emerald-50 text-emerald-800"
                 : sec.visibility === "locked"
-                ? "border-amber-400/35 bg-amber-500/15 text-amber-100"
-                : "border-slate-600/50 bg-slate-800/70 text-slate-400";
+                ? "border-amber-300 bg-amber-50 text-amber-800"
+                : "border-purple-200/80 bg-white/80 text-slate-500";
 
             const stateText =
               sec.visibility === "open"
@@ -469,7 +432,7 @@ export function PresenterBar({
                 key={sec.id}
                 type="button"
                 onClick={() => onSetSectionVisibility(sec.id, nextState)}
-                className={`flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition hover:brightness-110 ${badgeStyles}`}
+                className={`flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition hover:brightness-95 ${badgeStyles}`}
                 title={`點擊切換模式（目前：${stateText} → 切換為 ${
                   nextState === "open"
                     ? "開放投稿"
@@ -478,13 +441,21 @@ export function PresenterBar({
                     : "隱藏"
                 }）`}
               >
-                {sec.visibility === "open" && <Eye className="h-2.5 w-2.5 text-emerald-300" />}
-                {sec.visibility === "locked" && <Lock className="h-2.5 w-2.5 text-amber-300" />}
+                {sec.visibility === "open" && <Eye className="h-2.5 w-2.5 text-emerald-500" />}
+                {sec.visibility === "locked" && <Lock className="h-2.5 w-2.5 text-amber-500" />}
                 {sec.visibility === "hidden" && <EyeOff className="h-2.5 w-2.5 text-slate-400" />}
                 <span className="max-w-[105px] truncate font-medium">
                   {idx + 1}. {sec.title}
                 </span>
-                <span className="rounded bg-black/25 px-1 text-[9px] font-bold">
+                <span
+                  className={`rounded px-1 text-[9px] font-bold ${
+                    sec.visibility === "open"
+                      ? "bg-emerald-200/70 text-emerald-800"
+                      : sec.visibility === "locked"
+                      ? "bg-amber-200/70 text-amber-800"
+                      : "bg-slate-100 text-slate-500"
+                  }`}
+                >
                   {stateText}
                 </span>
               </button>

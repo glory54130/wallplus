@@ -34,12 +34,14 @@ export function AttachmentRenderer({
   const marginTop = compact ? "mt-1.5" : "mt-2.5";
 
   if (att.type === "youtube" && att.youtubeId) {
+    const safeYtId = /^[a-zA-Z0-9_-]{11}$/.test(att.youtubeId) ? att.youtubeId : null;
+    if (!safeYtId) return null;
     return (
       <div
         className={`${marginTop} overflow-hidden rounded-xl border border-slate-200 bg-black`}
       >
         <iframe
-          src={`https://www.youtube.com/embed/${att.youtubeId}`}
+          src={`https://www.youtube.com/embed/${safeYtId}`}
           title={att.title || "YouTube"}
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           allowFullScreen
@@ -261,7 +263,7 @@ export function AttachmentRenderer({
             <ExternalLink className="h-3.5 w-3.5" />
           </a>
         </div>
-        {att.gdriveFileId && (
+        {att.gdriveFileId && /^[a-zA-Z0-9_-]{10,120}$/.test(att.gdriveFileId) && (
           <div className="border-t border-emerald-200/70 bg-white/70 px-2.5 py-1.5">
             <button
               type="button"

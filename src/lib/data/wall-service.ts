@@ -2,6 +2,7 @@ import type {
   CardColorId,
   Comment,
   DanmakuMessage,
+  DragDropConfig,
   LiveActivity,
   LiveActivityResponse,
   LiveActivityStatus,
@@ -12,6 +13,7 @@ import type {
   PollVote,
   Post,
   PostAttachment,
+  QuestionBankItem,
   Reaction,
   Section,
   SectionVisibility,
@@ -55,6 +57,39 @@ export interface DuplicateWallOptions {
   copyPosts: "none" | "instructor_only" | "all";
   copyComments: boolean;
   resetSectionProgress: boolean;
+  copyQuestionBank?: boolean;
+}
+
+export interface CreateQuestionBankInput {
+  type: LiveActivityType;
+  title: string;
+  prompt?: string;
+  screenshotUrl?: string;
+  options?: string[];
+  allowMultiple?: boolean;
+  correctOptions?: string[];
+  ratingMax?: 5 | 10;
+  hasCorrectOrder?: boolean;
+  dragDropConfig?: DragDropConfig;
+  teacherNote?: string;
+  order?: number;
+}
+
+export interface UpdateQuestionBankInput {
+  type?: LiveActivityType;
+  title?: string;
+  prompt?: string | null;
+  screenshotUrl?: string | null;
+  options?: string[] | null;
+  allowMultiple?: boolean | null;
+  correctOptions?: string[] | null;
+  ratingMax?: 5 | 10 | null;
+  hasCorrectOrder?: boolean | null;
+  dragDropConfig?: DragDropConfig | null;
+  teacherNote?: string | null;
+  order?: number;
+  launchedCount?: number;
+  lastLaunchedAt?: number;
 }
 
 export interface WallAdapter {
@@ -142,8 +177,8 @@ export interface WallAdapter {
     postId: string,
     uid: string,
     emoji?: string,
-    options?: { awardPoints?: boolean; nickname?: string }
-  ): Promise<void>;
+    options?: { awardPoints?: boolean; nickname?: string; desiredLiked?: boolean }
+  ): Promise<boolean>;
 
   // Polls
   subscribePollVotes(wallId: string, postId: string, cb: (votes: PollVote[]) => void): Unsubscribe;
@@ -158,6 +193,11 @@ export interface WallAdapter {
 
   // Participants & Scoring
   subscribeParticipants(wallId: string, cb: (participants: Participant[]) => void): Unsubscribe;
+  subscribeParticipant(
+    wallId: string,
+    uid: string,
+    cb: (participant: Participant | null) => void
+  ): Unsubscribe;
   registerParticipant(wallId: string, uid: string, nickname: string): Promise<void>;
   awardBonusPoints(wallId: string, uid: string, deltaPoints: number): Promise<void>;
 
@@ -177,7 +217,7 @@ export interface WallAdapter {
     fileName: string
   ): Promise<{ url: string; fileName: string; mimeType: string; fileSize: number }>;
 
-  // Live Interactive Activities (截圖即時出題：投票／選擇／問答文字雲／評分／圖上點選／電寫)
+  // Live Interactive Activities (截圖即時出題：投票／選擇／問答文字雲／評分／圖上點選／電寫／拖曳排序)
   subscribeActivities(wallId: string, cb: (activities: LiveActivity[]) => void): Unsubscribe;
   createActivity(
     wallId: string,
@@ -190,6 +230,8 @@ export interface WallAdapter {
       allowMultiple?: boolean;
       correctOptions?: string[];
       ratingMax?: 5 | 10;
+      hasCorrectOrder?: boolean;
+      dragDropConfig?: DragDropConfig;
     }
   ): Promise<LiveActivity>;
   updateActivity(
@@ -223,6 +265,29 @@ export interface WallAdapter {
     response: LiveActivityResponse,
     options?: { awardPoints?: boolean }
   ): Promise<void>;
+  gradeActivityResponse(
+    wallId: string,
+    activityId: string,
+    uid: string,
+    isCorrect: boolean | null
+  ): Promise<void>;
+
+  // Per-Wall Instructor Question Bank (備課題庫，可拖曳排序、一鍵派題)
+  subscribeQuestionBank(
+    wallId: string,
+    cb: (items: QuestionBankItem[]) => void
+  ): Unsubscribe;
+  createQuestionBankItem(
+    wallId: string,
+    input: CreateQuestionBankInput
+  ): Promise<QuestionBankItem>;
+  updateQuestionBankItem(
+    wallId: string,
+    itemId: string,
+    patch: UpdateQuestionBankInput
+  ): Promise<void>;
+  deleteQuestionBankItem(wallId: string, itemId: string): Promise<void>;
+  reorderQuestionBank(wallId: string, orderedItemIds: string[]): Promise<void>;
 
   // Real-Time Danmaku (彈幕 & 課堂發問)
   subscribeDanmaku(

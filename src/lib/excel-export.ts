@@ -15,7 +15,12 @@ import {
   type Section,
   type Wall,
 } from "@/types/wallplus";
-import { computeActivitySummary, LIVE_ACTIVITY_META } from "@/lib/live-analytics";
+import {
+  computeActivitySummary,
+  getZoneCorrectIds,
+  LIVE_ACTIVITY_META,
+  parseZoneAssignedIds,
+} from "@/lib/live-analytics";
 
 export interface InstructorExcelReportInput {
   wall: Wall;
@@ -28,6 +33,18 @@ export interface InstructorExcelReportInput {
   danmakuMessages: DanmakuMessage[];
   aiStudentMarkdown?: string;
   aiInstructorMarkdown?: string;
+}
+
+function sanitizeFormulaCell<T>(val: T): T {
+  if (typeof val === "string" && /^[=+\-@\t\r]/.test(val)) {
+    return `'${val}` as T;
+  }
+  return val;
+}
+
+function safeAoaToSheet(rows: Array<Array<string | number | null | undefined>>) {
+  const sanitized = rows.map((row) => row.map((cell) => sanitizeFormulaCell(cell)));
+  return XLSX.utils.aoa_to_sheet(sanitized);
 }
 
 function fmtTime(ts?: number | null): string {
@@ -151,7 +168,7 @@ export function exportInstructorExcelReport(input: InstructorExcelReportInput) {
     ["課堂互動總結", aiStudentMarkdown || "（尚未生成 AI 總結）"],
     ["講師專屬教學洞察與建議", aiInstructorMarkdown || "（尚未生成講師洞察）"],
   ];
-  const wsOverview = XLSX.utils.aoa_to_sheet(overviewRows);
+  const wsOverview = safeAoaToSheet(overviewRows);
   wsOverview["!cols"] = [{ wch: 24 }, { wch: 80 }];
   XLSX.utils.book_append_sheet(wb, wsOverview, "總覽與AI分析");
 
@@ -223,7 +240,7 @@ export function exportInstructorExcelReport(input: InstructorExcelReportInput) {
       fmtTime(p.lastActiveAt),
     ]);
   });
-  const wsParticipants = XLSX.utils.aoa_to_sheet(participantRows);
+  const wsParticipants = safeAoaToSheet(participantRows);
   wsParticipants["!cols"] = autoFitCols(participantRows);
   XLSX.utils.book_append_sheet(wb, wsParticipants, "學員得分與排名");
 
@@ -260,7 +277,7 @@ export function exportInstructorExcelReport(input: InstructorExcelReportInput) {
       fmtTime(p.createdAt),
     ]);
   }
-  const wsPosts = XLSX.utils.aoa_to_sheet(postRows);
+  const wsPosts = safeAoaToSheet(postRows);
   wsPosts["!cols"] = autoFitCols(postRows);
   XLSX.utils.book_append_sheet(wb, wsPosts, "區段貼文與附件");
 
@@ -305,8 +322,20 @@ export function exportInstructorExcelReport(input: InstructorExcelReportInput) {
       act.title,
       act.prompt || "",
       act.status,
-      (act.options || []).join("、"),
-      (act.correctOptions || []).join("、"),
+      act.type === "drag_drop" && act.dragDropConfig
+        ? act.dragDropConfig.items.map((it) => it.label).join("、")
+        : (act.options || []).join(act.type === "ordering" ? " → " : "、"),
+      act.type === "drag_drop" && act.dragDropConfig
+        ? act.dragDropConfig.zones
+            .filter((z) => getZoneCorrectIds(z).length > 0)
+            .map((z) => {
+              const names = getZoneCorrectIds(z)
+                .map((id) => act.dragDropConfig?.items.find((i) => i.id === id)?.label || id)
+                .join("、");
+              return `${z.label}=${names}`;
+            })
+            .join("｜")
+        : (act.correctOptions || []).join(act.type === "ordering" ? " → " : "、"),
       summary.responseCount,
       rate,
       metric,
@@ -314,7 +343,7 @@ export function exportInstructorExcelReport(input: InstructorExcelReportInput) {
       fmtTime(act.createdAt),
     ]);
   });
-  const wsActs = XLSX.utils.aoa_to_sheet(actRows);
+  const wsActs = safeAoaToSheet(actRows);
   wsActs["!cols"] = autoFitCols(actRows);
   XLSX.utils.book_append_sheet(wb, wsActs, "即時互動題統計");
 
@@ -345,7 +374,23 @@ export function exportInstructorExcelReport(input: InstructorExcelReportInput) {
         LIVE_ACTIVITY_META[act.type].label,
         act.title,
         r.authorName,
-        (r.selectedOptions || []).join("、"),
+        act.type === "drag_drop" && act.dragDropConfig && r.zoneAssignments
+          ? act.dragDropConfig.zones
+              .map((z) => {
+                const ids = parseZoneAssignedIds(r.zoneAssignments?.[z.id]);
+                const names =
+                  ids.length > 0
+                    ? ids
+                        .map(
+                          (id) =>
+                            act.dragDropConfig?.items.find((i) => i.id === id)?.label || id
+                        )
+                        .join("、")
+                    : "-";
+                return `${z.label}=${names}`;
+              })
+              .join("｜")
+          : (r.selectedOptions || []).join(act.type === "ordering" ? " → " : "、"),
         r.text || "",
         typeof r.rating === "number" ? r.rating : "",
         r.point ? `(${Math.round(r.point.x * 100)}%, ${Math.round(r.point.y * 100)}%)` : "",
@@ -355,7 +400,7 @@ export function exportInstructorExcelReport(input: InstructorExcelReportInput) {
       ]);
     }
   });
-  const wsResps = XLSX.utils.aoa_to_sheet(respRows);
+  const wsResps = safeAoaToSheet(respRows);
   wsResps["!cols"] = autoFitCols(respRows);
   XLSX.utils.book_append_sheet(wb, wsResps, "作答明細");
 
@@ -375,7 +420,7 @@ export function exportInstructorExcelReport(input: InstructorExcelReportInput) {
       m.answered ? "是" : "",
     ]);
   }
-  const wsDm = XLSX.utils.aoa_to_sheet(dmRows);
+  const wsDm = safeAoaToSheet(dmRows);
   wsDm["!cols"] = autoFitCols(dmRows);
   XLSX.utils.book_append_sheet(wb, wsDm, "彈幕紀錄");
 

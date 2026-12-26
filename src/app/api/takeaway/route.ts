@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
+import { checkRateLimit, verifyFirebaseIdToken } from "@/lib/server-auth";
 import type {
   Comment,
   DanmakuMessage,
@@ -210,6 +211,29 @@ function buildCourseTranscript(payload: TakeawayRequestPayload): string {
       if (summary.sampleDrawings && summary.sampleDrawings.length > 0) {
         lines.push(`  - 電寫題共收到 ${summary.sampleDrawings.length} 份手寫／圈畫作品`);
       }
+      if (summary.orderingRanks && summary.orderingRanks.length > 0) {
+        lines.push("  - 排序平均名次：");
+        for (const row of summary.orderingRanks) {
+          lines.push(
+            `    * ${row.item}：平均第 ${row.avgRank} 名（首選 ${row.firstPlaceCount} 票）`
+          );
+        }
+      }
+      if (summary.zoneStats && act.dragDropConfig) {
+        const itemById = new Map(
+          act.dragDropConfig.items.map((it) => [it.id, it.label])
+        );
+        lines.push("  - 圖上拖曳配對統計：");
+        for (const z of act.dragDropConfig.zones) {
+          const counts = summary.zoneStats[z.id] || {};
+          const top = Object.entries(counts)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5)
+            .map(([itemId, cnt]) => `${itemById.get(itemId) || itemId}(${cnt})`)
+            .join("、");
+          lines.push(`    * 【${z.label}】${top || "尚無人放入"}`);
+        }
+      }
       lines.push("");
     });
   }
@@ -287,6 +311,25 @@ function buildFallbackOutput(
             .map((w) => `${w.text}(${w.count})`)
             .join("、")}`
         );
+      } else if (summary.orderingRanks?.length) {
+        for (const row of summary.orderingRanks) {
+          parts.push(
+            `- ${row.item}：平均第 ${row.avgRank} 名（首選 ${row.firstPlaceCount} 票）`
+          );
+        }
+      } else if (summary.zoneStats && act.dragDropConfig) {
+        const itemById = new Map(
+          act.dragDropConfig.items.map((it) => [it.id, it.label])
+        );
+        for (const z of act.dragDropConfig.zones) {
+          const counts = summary.zoneStats[z.id] || {};
+          const top = Object.entries(counts)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5)
+            .map(([itemId, cnt]) => `${itemById.get(itemId) || itemId}(${cnt})`)
+            .join("、");
+          parts.push(`- 【${z.label}】：${top || "尚無人放入"}`);
+        }
       }
       return parts.join("\n");
     })
@@ -342,11 +385,55 @@ ${resources ? `## 課堂延伸資源清單\n${resources}\n` : ""}
   return { studentMarkdown, instructorMarkdown };
 }
 
+export const runtime = "nodejs";
+
+const MAX_TAKEAWAY_BODY_BYTES = 2 * 1024 * 1024;
+
 export async function POST(req: NextRequest) {
   try {
-    const payload = (await req.json()) as TakeawayRequestPayload;
+    const user = await verifyFirebaseIdToken(req);
+    if (!user) {
+      return NextResponse.json({ error: "請先登入講師帳號" }, { status: 401 });
+    }
+    if (!user.isInstructor) {
+      return NextResponse.json({ error: "僅授權講師可生成 AI Takeaway" }, { status: 403 });
+    }
+    if (!checkRateLimit(`takeaway:${user.uid}`, 6, 60_000)) {
+      return NextResponse.json(
+        { error: "AI 摘要請求過於頻繁，請稍候 1 分鐘再試" },
+        { status: 429 }
+      );
+    }
+
+    const contentLength = Number(req.headers.get("content-length") || 0);
+    if (contentLength > MAX_TAKEAWAY_BODY_BYTES) {
+      return NextResponse.json(
+        { error: "課程資料過大（上限 2MB），請精簡後再試" },
+        { status: 413 }
+      );
+    }
+
+    const rawBody = await req.text();
+    if (Buffer.byteLength(rawBody, "utf8") > MAX_TAKEAWAY_BODY_BYTES) {
+      return NextResponse.json(
+        { error: "課程資料過大（上限 2MB），請精簡後再試" },
+        { status: 413 }
+      );
+    }
+
+    const payload = JSON.parse(rawBody) as TakeawayRequestPayload;
     if (!payload.wallTitle) {
       return NextResponse.json({ error: "缺少課程牆資料" }, { status: 400 });
+    }
+    if (
+      (payload.posts?.length || 0) > 2000 ||
+      (payload.activities?.length || 0) > 500 ||
+      (payload.danmakuMessages?.length || 0) > 1000
+    ) {
+      return NextResponse.json(
+        { error: "課程資料筆數超過上限" },
+        { status: 413 }
+      );
     }
 
     const stats = computeStats(payload);

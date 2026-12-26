@@ -1,11 +1,11 @@
 # Wallplus — 互動教學協作牆
 
-> 一套專為「單一講師 × 百人以下小班課堂」設計的開源即時互動協作牆，主打 **PPT 式逐步呈現區段控制**、**一鍵截圖即時出題（6 大互動題型）**、**即時彈幕與文字雲大屏**、**15 種多媒體全班共創附件**、**零註冊掃碼加入** 與 **「下課」全融合 AI Takeaway 摘要**，並且可全程以 **零費用、免綁信用卡** 的免費雲端方案完成部署。
+> 一套專為「單一講師 × 最高 500 人大型線上／實體研習」打造的開源即時互動協作牆，主打 **PPT 式逐步呈現區段控制**、**備課題庫與 8 大即時互動題型（含圖上拖曳配對／區塊分類、拖曳排序、電寫批改加分）**、**Windows 原生馬卡龍風「WallPlus 主控台」極簡懸浮球（直接在 PPT 上飄彈幕、一鍵派題、秒截出題、抽籤、搶答）**、**15 種多媒體全班共創附件**、**零註冊掃碼加入** 與 **「下課」全融合 AI Takeaway 摘要＋Excel 報表**。
 
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-amber.svg)](./LICENSE)
 [![Next.js](https://img.shields.io/badge/Next.js-15-black)](https://nextjs.org/)
-[![Firebase](https://img.shields.io/badge/Firebase-Spark%20Free-FFCA28)](https://firebase.google.com/)
-[![Supabase](https://img.shields.io/badge/Supabase-Storage%20Free-3ECF8E)](https://supabase.com/)
+[![Firebase](https://img.shields.io/badge/Firebase-Firestore%20%2B%20Auth-FFCA28)](https://firebase.google.com/)
+[![Supabase](https://img.shields.io/badge/Supabase-Storage-3ECF8E)](https://supabase.com/)
 [![Gemini API](https://img.shields.io/badge/Gemini%20API-AI%20Takeaway-4285F4)](https://ai.google.dev/)
 
 ---
@@ -16,48 +16,54 @@
 - 每個區段支援 **三態控制**：`隱藏 (hidden)`、`開放投稿 (open)`、`唯讀鎖定 (locked)`。
 - 講師透過頂部放映控制列點選 **「顯示下一步」**，全場學員畫面即時同步解鎖下一個區段，並可勾選 **「自動鎖定上一區段」**。
 - 隱藏中的區段在前端與 `firestore.rules` 雙重把關，學員完全看不到也無法寫入。
-- 支援**拖曳區段標題調整順序**、**單張貼文跨區段拖曳／移動**，以及**複製既有互動牆**（可選只複製區段標題、保留講師範例貼文，或連同學員貼文／留言一併複製）。
+- 支援**拖曳區段標題調整順序**、**單張貼文跨區段拖曳／移動**，以及**複製既有互動牆**（可一併複製**即時互動題庫**、區段結構與講師預備貼文）。
 
-### 2. 截圖即時出題（6 大互動題型）＋ 即時彈幕與文字雲 ＋ 大屏投影
-不需安裝第二套軟體，直接在 Wallplus 單一系統內完成即時互動教學：
-- **一鍵截圖出題**：連結簡報視窗／第二螢幕（整堂課只授權一次即可零詢問秒截＋框選裁切），也支援 `Ctrl+V` 直接貼上剪貼簿截圖或上傳圖片。
-- **6 大即時互動題型**：
-  1. **投票題**（A–J 自訂選項、單選／多選、即時長條圖）
-  2. **選擇題**（設定正解、一鍵揭曉與全班答對率統計）
+### 2. 備課題庫（投影防雷）＋ 8 大即時互動題型
+課前先在網頁版 **「⚡ 題庫／出題」** 做好截圖、題型與正解並存入題庫，上課一鍵派題完全不手忙腳亂：
+- **專屬備課題庫（投影防雷模式）**：
+  - 題庫預設開啟 **「🙈 投影防雷」**，隱藏所有正解與「講師私密備註」，上課直接在投影幕操作也不洩題。
+  - 支援**拖曳調整題庫順序**，且僅限講師可讀寫（`firestore.rules` 嚴格隔離）。
+- **8 大即時互動題型**：
+  1. **投票題**（支援 `A B C` 與 `1 2 3` 選項切換、單選／多選、即時長條圖）
+  2. **選擇題**（嚴格單選／多選正解設定、答對自動加分至 40 分、全班答對率統計）
   3. **問答題**（文字卡片牆 ＋ **繁體中文即時文字雲**）
   4. **評分題**（1–5 星或 1–10 分量表與分布圖）
-  5. **圖上點選**（學員直接點擊截圖座標，講師端即時顯示熱點標記）
-  6. **電寫題**（直接疊在講師截圖或白板上進行多色圈畫作答，全班格狀展示）
-- **即時彈幕與大屏投影（`/wall/[wallId]/live`）**：學員底部常駐彈幕提問列（支援匿名與字色），講師可置頂提問、切換彈幕文字雲，並可將 `/live` 全螢幕大屏投到第二螢幕／投影幕。
-- **一鍵歸檔到牆面**：任何即時互動題的截圖與統計結果都能一鍵張貼成牆面公開卡片留存討論。
+  5. **圖上點選**（學員點擊截圖座標，講師端即時顯示最多 500 點熱點圖）
+  6. **電寫題（支援批改加分）**：疊在截圖或白板上圈畫作答；講師可在作品牆或放大燈箱中一鍵點 **「✓ 正確」** 自動幫學員加分至 40 分！
+  7. **拖曳排序題**：學員拖曳或點 `↑／↓` 排出順序，支援標準順序自動批改加分與全班共識平均排名。
+  8. **圖上拖曳配對／區塊分類**：支援文字卡片與圖片貼紙（最多 20 個物件、可拖曳排序），提供 **「📦 區塊分類模式（不限順序，如 A 區 5 個、B 區 7 個）」** 與 **「🎯 單格對應模式（如 13 選 3 照順序拼字、可重複拖曳 `_i_e`/`_o_e`）」**，手機端滿版固定底圖＋6 欄小圖秒選！
 
-### 3. 15 種豐富共創附件 ＋ 站內免 Key 即時搜尋
-無需額外申請商用搜尋金鑰，開箱即用以下 15 種互動共創工具（學員作品全班公開互看互評）：
+### 3. 「WallPlus 主控台」Windows 原生懸浮小工具（約 200 KB 單一 `.exe`）
+專為搭配 PowerPoint 全螢幕放映打造的馬卡龍風原生 Windows 小工具（因 `.exe` 不進 Git，可從 GitHub Releases 下載，或依下方指令自行編譯）：
+- **平時極簡不擋簡報**：螢幕上只留一顆 54×54px 圓形 **W+ 懸浮球**（可任意拖曳，出題／搶答時顯示即時人數小徽章）。
+- **快點兩下展開全功能主控台**：
+  - **📚 題庫派題**：直接列出本牆預備題庫（投影防雷），點「▶ 派題」秒推全班，並可即時按「👁 揭曉／⏹ 結束」。
+  - **📸 秒截出題**：免切瀏覽器、免分頁授權，直接原生「擷取全螢幕 PPT」或「✂️ 框選區域截圖」並推送題目。
+  - **🎲 幸運抽籤 ＋ ⚡ 即時搶答**：直接在 PPT 上方彈出透明置頂慶祝橫幅並一鍵加分（+10 / +50 分）。
+  - **💬 透明穿透彈幕 ＋ 隨開 QR Code**：彈幕直接飄在 PPT 上不搶焦點；按 `QR` 才彈出附中央 WallPlus Icon 的掃碼視窗。
+- **本機安全設計**：授權 `refreshToken` 透過 Windows **DPAPI** 加密儲存、配對後自動清除剪貼簿，並提供「登出」按鈕方便公用教室電腦清除授權。
+- **自行編譯**（Windows 10/11 內建 .NET Framework 4.8）：
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File desktop-overlay\native\build.ps1
+  ```
+  最新建置大小：`200 KB`（`204800` bytes），SHA-256：`FFD3C2A377EE7D8C53310DDD8523A10D6AC31F0BE58D6AAECA6B7AFDAD0B5FE8`。
 
-| 類型 | 工具項目 | 說明 |
-| --- | --- | --- |
-| **影音錄製與繪圖** | 相機、錄影機、錄音機、螢幕錄製器、畫（手繪畫布） | 支援手機直式拍照即時預覽、最長 3 分鐘錄影／螢幕錄製（手機自動引導原生錄屏上傳）；全螢幕 Padlet 風格 10 色＋自訂色盤手繪畫布（支援白板／黑板切換、復原／重做、4 段筆刷） |
-| **檔案與互連** | 上傳、相簿、連結、Google Drive、Wallplus | 最高 50MB 檔案直傳、多圖相簿、自動擷取網頁預覽、Google Drive 站內展開預覽、跨互動牆卡片連結 |
-| **站內視覺化搜尋** | YouTube、影像搜尋、GIF、網路搜尋、地點 | 內建免 Key 站內搜尋結果格，一鍵點選插入影片、圖片、動圖、網頁摘要或地圖位置 |
+### 4. 500 人大場架構優化 × 15 種多媒體共創附件
+- **500 人同時在線優化**：學員端延遲載入名單與卡片留言（減少 99% 冗餘監聽）、主控台採用 Firestore `COUNT(*)` 聚合查詢、電寫作品與題目底圖自動壓縮為高清輕量 JPEG（體積縮小 10～15 倍），內建 6 張 WebP 桌布背景（總體積約 404 KB）。
+- **15 種全班共創附件**：相機、3 分鐘錄影／螢幕錄製、錄音、全螢幕多色手繪畫布、檔案上傳（50MB，含 Firebase Auth 驗證與 MIME 白名單）、多圖相簿（最多 10 張）、網頁預覽連結、Google Drive 內嵌、Wallplus 跨牆連結、地點搜尋與免 Key 站內網頁搜尋。
 
-### 4. 零註冊秒加入 × 手機／桌機自適應
-- 學員掃描 **QR Code** 或輸入 **6 碼短代碼（如 `WP3A8K`）**，填寫暱稱即可發文、參與即時作答、發彈幕、按讚與留言，無需註冊帳號。
-- 內建 **21 款課堂背景主題**（含 6 款高畫質清新 AI 插畫桌布與 15 款明暗漸層，支援課中即時切換）。
-- 針對手機直式螢幕優化：單欄橫滑吸附（Scroll-snap）、快速區段切換膠囊列與 `visualViewport` 滿版適配手繪工具。
-
-### 5. 「下課」全融合 AI Takeaway（學員版 ＋ 講師專屬教學洞察）
-- 課程結束時講師按下 **「下課」**：自動鎖定全牆 → 一次彙整 **分區共創作品 ＋ 即時截圖互動統計 ＋ 課堂彈幕焦點** → 呼叫 **Gemini API** 同時產出「學員版課後 Takeaway（含截圖與重點）」與「講師專屬教學洞察與建議」。
-- 講師可先預覽、微調內文，並自選是否勾選「一併公開講師教學建議給學員」，發佈後自動產生獨立分享頁 `/wall/[wallId]/takeaway`，支援 QR Code、一鍵列印 PDF 與 `.md` 下載。
+### 5. 「下課」全融合 AI Takeaway ＋ 完整 Excel 報表
+- 按下 **「下課」** 自動鎖定全牆，呼叫 **Gemini API** 一次融合「分區共創作品 ＋ 8 題型互動統計 ＋ 彈幕焦點」，同步產出「學員版 Takeaway」與「講師專屬教學洞察」，支援獨立分享頁、PDF 列印、Markdown 下載與 **6 工作表完整 Excel 課堂報表**（含積分排行榜、逐筆作答明細與批改紀錄，並內建公式注入防護）。
 
 ---
 
-## 零費用技術架構（全程免綁信用卡）
+## 雲端架構與人數建議
 
-| 服務 | 用途 | 免費方案額度 |
+| 服務 | 用途 | 方案建議 |
 | --- | --- | --- |
-| **Vercel (Hobby)** | Next.js 15 App Router 網站託管與 Serverless API | 免費（不限基本個人／教學用途） |
-| **Firebase (Spark)** | Google 講師登入、匿名學員 Auth、Firestore 即時資料庫（`asia-east1` 台灣機房） | 免費免綁卡（每日 5 萬讀取 / 2 萬寫入） |
-| **Supabase Storage (Free)** | 圖片、錄音、錄影、手繪與上傳檔案儲存 | 免費免綁卡（1GB 容量，單檔上限 50MB） |
+| **Vercel (Hobby)** | Next.js 15 App Router 網站託管與 Serverless API（唯一部署目標） | 免費（個人／教學用途） |
+| **Firebase (Spark / Blaze)** | Google 講師登入、匿名學員 Auth、Firestore 即時資料庫（`asia-east1` 台灣機房；Firebase Storage 已停用） | 百人小班可用 **Spark 免費版**（免綁卡）；**400～500 人大型研習建議升級 Blaze 按量付費**（保有每日 5 萬免費讀取／2 萬免費寫入，建議設預算警報） |
+| **Supabase Storage (Free)** | 圖片、電寫作品、錄音、錄影與上傳檔案儲存 | 免費免綁卡（1GB 容量 / 每月 5GB 流量；**注意：連續 7 天無活動會自動暫停，課前請喚醒**） |
 | **Google AI Studio (Gemini API)** | 「下課」AI Takeaway 摘要生成 | 免費層級（含多模型自動降級與模板備援） |
 
 ---
@@ -66,8 +72,7 @@
 
 ### 前置需求
 - Node.js 20+（建議使用 LTS 版本）
-- 一個 Google 帳號（供 Firebase、Gemini AI Studio 使用）
-- 一個 GitHub 帳號（供 Vercel 與 Supabase 登入使用）
+- Google 帳號（Firebase、Gemini AI Studio）與 GitHub 帳號（Vercel、Supabase）
 
 ### 1. 下載專案並安裝套件
 ```bash
@@ -77,63 +82,67 @@ npm install
 ```
 
 ### 2. 建立本機環境變數
-複製範本檔案為 `.env.local`：
 ```bash
 cp .env.example .env.local
 ```
-> 若僅想先在本機體驗介面（不連線雲端），可直接略過填入 Firebase 金鑰，系統會於本機開發環境自動啟用展示模式（`localStorage`）。
+> 若僅想先在本機體驗介面（不連線雲端），可略過填入 Firebase 金鑰，系統會自動啟用本機展示模式（`localStorage`）。
 
 ### 3. 啟動本機開發伺服器
 ```bash
 npm run dev
 ```
-打開瀏覽器前往 `http://localhost:3000` 即可開始體驗。
-
----
-
-## 完整免費雲端部署教學
-
-我們整理了一步一步的新手圖文指令指南，帶你 **全程零費用、免綁信用卡** 在 15 分鐘內架設屬於自己的 Wallplus 互動牆：
-
-👉 **請參閱完整部署文件：[DEPLOY.md](./DEPLOY.md)**
-
-內容涵蓋：
-1. Firebase 專案建立、開啟 Google／匿名登入、建立 `asia-east1` Firestore 資料庫與部署安全規則
-2. Supabase Storage 建立公開 `wallplus-uploads` Bucket
-3. Google AI Studio 免費申請 Gemini API Key
-4. 一鍵部署至 Vercel 並設定環境變數與 Firebase 授權網域
-5. 常見排錯（權限拒絕、手機直式預覽、環境變數換行字元等）
+打開瀏覽器前往 `http://localhost:3000` 即可開始體驗。完整雲端部署與規則部署步驟（`npm run deploy:rules`）請參閱 **[DEPLOY.md](./DEPLOY.md)**。
 
 ---
 
 ## 專案目錄結構
 
 ```text
+desktop-overlay/
+├── icon.ico / icon.png              # 主控台圖示
+└── native/
+    ├── WallplusOverlay.cs           # WPF 原生主控台原始碼（W+ 懸浮球、透明彈幕、截圖、題庫、抽籤、搶答、DPAPI 加密）
+    └── build.ps1                    # 一鍵編譯腳本（.NET Framework 4.8 csc.exe，輸出約 200 KB 單檔 .exe）
+scripts/
+└── deploy-rules.mjs                 # 安全規則部署腳本（自動從 .env.local 代入講師 Email，避免個人信箱入 Git）
 src/
 ├── app/
-│   ├── page.tsx                     # 首頁（學員輸入 6 碼加入 / 講師入口）
-│   ├── admin/page.tsx               # 講師課程管理後台（建立、編輯、複製牆、QR Code）
+│   ├── page.tsx                     # 馬卡龍風首頁（學員輸入代碼或 /w/ 短連結加入 / 功能介紹 / 講師入口）
+│   ├── admin/page.tsx               # 馬卡龍風講師管理後台（建立、編輯、複製牆與題庫、QR Code）
+│   ├── not-found.tsx                # 繁體中文 404 頁面
+│   ├── error.tsx / global-error.tsx # 繁體中文錯誤邊界頁面
+│   ├── robots.ts / manifest.ts      # SEO robots（排除私人課堂）與 PWA manifest
+│   ├── w/[wallId]/                  # 6 碼短連結轉址入口
 │   ├── wall/[wallId]/page.tsx       # 即時互動牆主畫面（PPT 放映列、拖曳排序與卡片移動）
-│   ├── wall/[wallId]/live/          # 專屬大屏投影頁（飛彈幕、即時文字雲與互動題統計）
+│   ├── wall/[wallId]/live/          # 專屬大屏投影頁（飛彈幕、文字雲、互動統計與排行榜）
 │   ├── wall/[wallId]/takeaway/      # 課後全融合 AI Takeaway 獨立分享與 PDF 列印頁
 │   └── api/
-│       ├── takeaway/                # Gemini API 全融合 AI 摘要端點（含講師洞察與多模型備援）
-│       ├── upload/                  # Supabase Storage 簽章直傳與代理上傳
-│       ├── search/                  # 4 組免 Key 站內搜尋 API（YouTube / 影像 / GIF / 網頁）
-│       └── link-preview/            # 網頁 OpenGraph 預覽擷取
+│       ├── overlay/studio/          # WallPlus 主控台安全 API（Firebase ID Token 驗證 ＋ COUNT 聚合）
+│       ├── overlay/qr/              # 高容錯 QR Code PNG 產生端點（限本站網域）
+│       ├── takeaway/                # Gemini API 全融合 AI 摘要端點（講師驗證 ＋ Rate Limit）
+│       ├── upload/                  # Supabase Storage 簽章直傳 / 代理上傳 / 本機開發上傳（驗證＋白名單）
+│       ├── shorten/                 # 講師限定短網址產生端點（is.gd / TinyURL）
+│       ├── places/                  # 地點搜尋 API（OpenStreetMap Nominatim）
+│       ├── search/web/              # 免 Key 站內網頁搜尋 API（Bing RSS ＋ 維基百科）
+│       ├── link-preview/            # 網頁 OpenGraph 預覽擷取（完整 SSRF 防護）
+│       └── network-info/            # 本機開發區網 IP 偵測（Production 自動停用）
 ├── components/
-│   ├── attachments/                 # 相機、錄影、錄音、螢幕錄製、全螢幕手繪（含疊圖）、搜尋格等
-│   ├── live/                        # 截圖出題台、6 題型即時統計、學員作答彈窗、彈幕與文字雲
-│   ├── PresenterBar.tsx             # 講師 PPT 逐步放映、截圖出題、彈幕、大屏投影與主題切換列
+│   ├── attachments/                 # 相機、錄影、錄音、螢幕錄製、全螢幕手繪、地點選擇、網頁搜尋
+│   ├── live/                        # 題庫／出題台、圖上拖曳配對編輯器、8 題型統計與電寫批改、彈幕、抽籤搶答、排行榜
+│   ├── PresenterBar.tsx             # 講師 PPT 逐步放映、題庫／出題、彈幕、抽籤搶答、大屏投影與主題切換
 │   ├── SectionColumn.tsx            # 區段欄位與單張貼文拖曳放置區
-│   ├── PostCard.tsx                 # 卡片渲染（15 種附件、Google Drive 內嵌預覽、留言）
+│   ├── PostCard.tsx                 # 卡片渲染（延遲載入留言、本機按讚同步、Portal 跨區段移動選單）
 │   ├── PostComposerModal.tsx        # 發文與附件編輯彈窗
-│   ├── TakeawayDrawerModal.tsx      # 「下課」AI Takeaway 審稿與發佈視窗
-│   └── CopyrightFooter.tsx          # 版權頁尾宣告
+│   ├── CommentComposer.tsx          # 留言與附件輸入元件
+│   └── TakeawayDrawerModal.tsx      # 「下課」AI Takeaway 審稿與發佈視窗
 ├── lib/
-│   ├── data/                        # Firestore / LocalStorage 雙模式資料轉接層
-│   ├── auth-context.tsx             # 講師 Google Auth × 學員免註冊匿名 Auth
-│   └── firebase.ts                  # Firebase 初始化
+│   ├── data/                        # Firestore / LocalStorage 雙模式資料轉接層（含分批搬移與交易保護）
+│   ├── server-auth.ts               # 伺服器端 Firebase ID Token RS256 驗簽、課堂驗證與 Rate Limit
+│   ├── client-auth-header.ts        # 前端自動夾帶 Firebase Bearer Token 工具
+│   ├── upload-security.ts           # 上傳副檔名／MIME／魔術位元組驗證與安全檔名產生
+│   ├── live-analytics.ts            # 8 題型統計、文字雲、拖曳排序與區塊分類自動批改邏輯
+│   ├── excel-export.ts              # 6 工作表完整 Excel 課堂報表匯出（含公式注入防護）
+│   └── auth-context.tsx             # 講師 Google Auth × 學員免註冊匿名 Auth
 └── types/wallplus.ts                # 資料模型與 21 款主題定義
 ```
 

@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { checkRateLimit, verifyFirebaseIdToken } from "@/lib/server-auth";
+
+export const runtime = "nodejs";
 
 export interface WebSearchResult {
   title: string;
@@ -18,9 +21,34 @@ function decodeXml(str: string): string {
     .trim();
 }
 
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 5000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function GET(req: NextRequest) {
+  const user = await verifyFirebaseIdToken(req);
+  if (!user) {
+    return NextResponse.json({ error: "請先登入" }, { status: 401 });
+  }
+  if (!checkRateLimit(`websearch:${user.uid}`, 30, 60_000)) {
+    return NextResponse.json({ error: "搜尋過於頻繁，請稍候再試" }, { status: 429 });
+  }
+
   const q = req.nextUrl.searchParams.get("q")?.trim();
   if (!q) return NextResponse.json({ results: [] });
+  if (q.length > 120) {
+    return NextResponse.json({ error: "搜尋關鍵字過長" }, { status: 400 });
+  }
 
   const results: WebSearchResult[] = [];
   const seen = new Set<string>();
@@ -30,7 +58,7 @@ export async function GET(req: NextRequest) {
   const gCx = process.env.GOOGLE_SEARCH_CX?.trim();
   if (gKey && gCx) {
     try {
-      const r = await fetch(
+      const r = await fetchWithTimeout(
         `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(
           gKey
         )}&cx=${encodeURIComponent(gCx)}&q=${encodeURIComponent(q)}&num=8`
@@ -57,7 +85,7 @@ export async function GET(req: NextRequest) {
 
   // Zero-key parallel live search: Bing RSS + Chinese Wikipedia OpenSearch
   const [bingRes, wikiRes] = await Promise.allSettled([
-    fetch(
+    fetchWithTimeout(
       `https://www.bing.com/search?format=rss&setlang=zh-Hant&q=${encodeURIComponent(
         q
       )}`,
@@ -68,7 +96,7 @@ export async function GET(req: NextRequest) {
         },
       }
     ).then((r) => (r.ok ? r.text() : "")),
-    fetch(
+    fetchWithTimeout(
       `https://zh.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(
         q
       )}&limit=5&format=json`,

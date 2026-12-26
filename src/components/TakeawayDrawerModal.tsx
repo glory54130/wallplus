@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -27,6 +27,7 @@ import type {
   Wall,
 } from "@/types/wallplus";
 import { getWallService } from "@/lib/data/wall-service";
+import { getAuthHeaders } from "@/lib/client-auth-header";
 import { downloadTextFile } from "@/lib/utils";
 import { exportInstructorExcelReport } from "@/lib/excel-export";
 import { MarkdownRenderer } from "./MarkdownRenderer";
@@ -55,6 +56,7 @@ export function TakeawayDrawerModal({
   const svc = getWallService();
   const [draftDoc, setDraftDoc] = useState<TakeawayDoc | null>(null);
   const [hasDraft, setHasDraft] = useState(false);
+  const hasDraftRef = useRef(false);
   const [markdown, setMarkdown] = useState("");
   const [instructorMarkdown, setInstructorMarkdown] = useState("");
   const [includeInstructorInsights, setIncludeInstructorInsights] = useState(false);
@@ -64,19 +66,26 @@ export function TakeawayDrawerModal({
   const [generating, setGenerating] = useState(false);
   const [exportingExcel, setExportingExcel] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [draftSavedTip, setDraftSavedTip] = useState(false);
   const [error, setError] = useState("");
   const [justPublished, setJustPublished] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      hasDraftRef.current = false;
+      return;
+    }
     setJustPublished(false);
+    setDraftSavedTip(false);
     return svc.subscribeTakeaway(wall.id, "draft", (doc) => {
       setDraftDoc(doc);
       if (doc) {
+        const isFirst = !hasDraftRef.current;
+        hasDraftRef.current = true;
         setHasDraft(true);
-        setMarkdown((prev) => (prev === "" && !hasDraft ? doc.markdown : prev || doc.markdown));
+        setMarkdown((prev) => (isFirst ? doc.markdown : prev || doc.markdown));
         setInstructorMarkdown((prev) =>
-          prev === "" && !hasDraft
+          isFirst
             ? doc.instructorMarkdown || ""
             : prev || doc.instructorMarkdown || ""
         );
@@ -85,7 +94,7 @@ export function TakeawayDrawerModal({
         setModelName(doc.generatedByModel);
       }
     });
-  }, [open, svc, wall.id, hasDraft]);
+  }, [open, svc, wall.id]);
 
   if (!open) return null;
 
@@ -144,9 +153,10 @@ export function TakeawayDrawerModal({
         svc.getAllDanmakuForWall(wall.id),
       ]);
 
+      const authHeaders = await getAuthHeaders();
       const res = await fetch("/api/takeaway", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
           wallTitle: wall.title,
           wallDescription: wall.description,
@@ -204,18 +214,26 @@ export function TakeawayDrawerModal({
 
   const handleSaveDraftOnly = async () => {
     if (!stats || !markdown.trim()) return;
-    await svc.saveTakeawayDraft(wall.id, {
-      wallId: wall.id,
-      wallTitle: wall.title,
-      status: "draft",
-      markdown,
-      instructorMarkdown: instructorMarkdown || undefined,
-      includeInstructorInsights,
-      stats,
-      generatedByModel: modelName || "gemini-4-hydrogen",
-      generatedAt: draftDoc?.generatedAt || Date.now(),
-      updatedAt: Date.now(),
-    });
+    setError("");
+    setDraftSavedTip(false);
+    try {
+      await svc.saveTakeawayDraft(wall.id, {
+        wallId: wall.id,
+        wallTitle: wall.title,
+        status: "draft",
+        markdown,
+        instructorMarkdown: instructorMarkdown || undefined,
+        includeInstructorInsights,
+        stats,
+        generatedByModel: modelName || "gemini-4-hydrogen",
+        generatedAt: draftDoc?.generatedAt || Date.now(),
+        updatedAt: Date.now(),
+      });
+      setDraftSavedTip(true);
+      window.setTimeout(() => setDraftSavedTip(false), 2500);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "儲存草稿失敗，請稍後再試");
+    }
   };
 
   const handlePublish = async () => {
@@ -585,6 +603,9 @@ export function TakeawayDrawerModal({
             </div>
 
             <div className="flex items-center gap-2">
+              {draftSavedTip && (
+                <span className="text-xs font-bold text-emerald-600">✓ 已儲存草稿</span>
+              )}
               <button
                 type="button"
                 onClick={handleSaveDraftOnly}

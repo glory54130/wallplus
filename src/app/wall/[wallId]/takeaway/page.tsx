@@ -28,7 +28,7 @@ import { rankParticipants } from "@/components/live/LeaderboardModal";
 import { useAuth } from "@/lib/auth-context";
 import { getWallService } from "@/lib/data/wall-service";
 import { exportInstructorExcelReport } from "@/lib/excel-export";
-import { LIVE_ACTIVITY_META } from "@/lib/live-analytics";
+import { LIVE_ACTIVITY_META, parseZoneAssignedIds } from "@/lib/live-analytics";
 import { downloadTextFile, formatDateTime } from "@/lib/utils";
 import {
   POINTS_PER_DANMAKU,
@@ -170,7 +170,7 @@ export default function PublishedTakeawayPage() {
       "## 一、我的成績與排名",
       `- **個人總分**：${myRank?.totalScore ?? 0} 分`,
       `- **全班排名**：${myRank ? `第 ${myRank.rank} 名 / 共 ${ranked.length} 人` : `共 ${ranked.length} 人參與`}`,
-      `- **得分明細**：貼文 ${myRank?.postCount || myPosts.length} 次（+${(myRank?.postCount || myPosts.length) * POINTS_PER_POST} 分）、彈幕 ${myRank?.danmakuCount || myDanmaku.length} 次（+${(myRank?.danmakuCount || myDanmaku.length) * POINTS_PER_DANMAKU} 分）${(myRank?.bonusPoints || 0) > 0 ? `、老師加分 +${myRank!.bonusPoints} 分` : ""}`,
+      `- **得分明細**：貼文 ${myRank?.postCount || myPosts.length} 次（+${(myRank?.postCount || myPosts.length) * POINTS_PER_POST} 分）、留言 ${myRank?.commentCount || 0} 次、按讚 ${myRank?.likeCount || 0} 次、彈幕 ${myRank?.danmakuCount || myDanmaku.length} 次（+${(myRank?.danmakuCount || myDanmaku.length) * POINTS_PER_DANMAKU} 分）、即時互動 ${myRank?.activityCount || myAnsweredActivities.length} 題（+${myRank?.activityPoints || 0} 分）${(myRank?.bonusPoints || 0) > 0 ? `、老師加分 +${myRank!.bonusPoints} 分` : ""}`,
       "",
       `## 二、我發布的貼文與上傳資料（${myPosts.length} 則）`,
     ];
@@ -198,8 +198,29 @@ export default function PublishedTakeawayPage() {
       for (const act of myAnsweredActivities) {
         const r = myActivityResponses[act.id];
         if (!r) continue;
+        let dragDropSummary = "";
+        if (r.zoneAssignments && Object.keys(r.zoneAssignments).length > 0) {
+          const itemLabel = new Map(
+            (act.dragDropConfig?.items || []).map((it) => [it.id, it.label])
+          );
+          const zoneLabel = new Map(
+            (act.dragDropConfig?.zones || []).map((z) => [z.id, z.label])
+          );
+          dragDropSummary = Object.entries(r.zoneAssignments)
+            .map(([zoneId, rawVal]) => {
+              const itemIds = parseZoneAssignedIds(rawVal);
+              if (itemIds.length === 0) return "";
+              const labels = itemIds.map((id) => itemLabel.get(id) || id).join("、");
+              return `${zoneLabel.get(zoneId) || zoneId}：${labels}`;
+            })
+            .filter(Boolean)
+            .join("；");
+        }
         const ans =
-          r.selectedOptions?.join("、") ||
+          (act.type === "ordering" && r.selectedOptions?.length
+            ? r.selectedOptions.join(" → ")
+            : r.selectedOptions?.join("、")) ||
+          dragDropSummary ||
           r.text ||
           (typeof r.rating === "number" ? `${r.rating} / ${act.ratingMax || 5}` : "") ||
           (r.point ? `圖上位置 (${Math.round(r.point.x * 100)}%, ${Math.round(r.point.y * 100)}%)` : "") ||
@@ -592,8 +613,42 @@ export default function PublishedTakeawayPage() {
                           <div className="mt-2 text-sm text-slate-700">
                             {r.selectedOptions && r.selectedOptions.length > 0 && (
                               <p>
-                                我的選擇：<strong>{r.selectedOptions.join("、")}</strong>
+                                我的{act.type === "ordering" ? "排序" : "選擇"}：
+                                <strong>
+                                  {act.type === "ordering"
+                                    ? r.selectedOptions.join(" → ")
+                                    : r.selectedOptions.join("、")}
+                                </strong>
                               </p>
+                            )}
+                            {r.zoneAssignments && Object.keys(r.zoneAssignments).length > 0 && (
+                              <div className="space-y-1">
+                                <p className="text-xs font-bold text-slate-500">我的圖上拖曳配對：</p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {Object.entries(r.zoneAssignments).map(([zoneId, rawVal]) => {
+                                    const itemIds = parseZoneAssignedIds(rawVal);
+                                    if (itemIds.length === 0) return null;
+                                    const zoneLabel =
+                                      act.dragDropConfig?.zones.find((z) => z.id === zoneId)?.label ||
+                                      zoneId;
+                                    const itemLabels = itemIds
+                                      .map(
+                                        (id) =>
+                                          act.dragDropConfig?.items.find((it) => it.id === id)?.label ||
+                                          id
+                                      )
+                                      .join("、");
+                                    return (
+                                      <span
+                                        key={zoneId}
+                                        className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-800"
+                                      >
+                                        {zoneLabel}：{itemLabels}
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              </div>
                             )}
                             {r.text && <p className="whitespace-pre-wrap">我的回答：{r.text}</p>}
                             {typeof r.rating === "number" && (

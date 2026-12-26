@@ -26,8 +26,6 @@ import { StudentActivityPopup } from "@/components/live/StudentActivityPopup";
 import { DanmakuOverlay } from "@/components/live/DanmakuOverlay";
 import { DanmakuBar } from "@/components/live/DanmakuBar";
 import { DanmakuDrawerModal } from "@/components/live/DanmakuDrawerModal";
-import { useFloatingDanmakuPip } from "@/components/live/FloatingDanmakuPip";
-import { useDanmakuNotifications } from "@/components/live/useDanmakuNotifications";
 import {
   LeaderboardModal,
   rankParticipants,
@@ -58,6 +56,8 @@ export default function WallBoardPage() {
   const [sections, setSections] = useState<Section[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
   const [participants, setParticipants] = useState<Participant[]>([]);
+  const [myParticipant, setMyParticipant] = useState<Participant | null>(null);
+  const [actionError, setActionError] = useState("");
   const [publishedTakeaway, setPublishedTakeaway] = useState<TakeawayDoc | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -75,8 +75,6 @@ export default function WallBoardPage() {
   const [danmaku, setDanmaku] = useState<DanmakuMessage[]>([]);
   const [showLiveStudio, setShowLiveStudio] = useState(false);
   const [showDanmakuDrawer, setShowDanmakuDrawer] = useState(false);
-  const [unreadDanmakuCount, setUnreadDanmakuCount] = useState(0);
-  const seenDanmakuCountRef = useRef<number | null>(null);
   const [showDanmakuOverlay, setShowDanmakuOverlay] = useState(true);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showGamesModal, setShowGamesModal] = useState(false);
@@ -109,63 +107,38 @@ export default function WallBoardPage() {
   useEffect(() => {
     const u1 = svc.subscribeWall(wallId, setWall);
     const u2 = svc.subscribePosts(wallId, setPosts);
-    const u3 = svc.subscribeParticipants(wallId, setParticipants);
     const u4 = svc.subscribeTakeaway(wallId, "published", setPublishedTakeaway);
     const u5 = svc.subscribeActivities(wallId, setActivities);
     return () => {
       u1();
       u2();
-      u3();
       u4();
       u5();
     };
   }, [svc, wallId]);
 
-  const {
-    isPipOpen,
-    pipError,
-    togglePip,
-    pipPortal,
-  } = useFloatingDanmakuPip({
-    wallTitle: wall?.title || "Wallplus 課堂",
-    messages: danmaku,
-  });
-
-  const {
-    notifyEnabled,
-    soundEnabled: notifySoundEnabled,
-    setSoundEnabled: setNotifySoundEnabled,
-    notifyError,
-    toggleNotify,
-  } = useDanmakuNotifications({
-    wallTitle: wall?.title || "Wallplus 課堂",
-    messages: danmaku,
-  });
-
-  // Subscribe to danmaku stream (instructor always subscribed; students subscribed when overlay/drawer/PiP/notify enabled to save Spark reads)
+  // 500-user scaling optimization: only subscribe to the full participants list
+  // for the instructor or when a student explicitly opens the Leaderboard modal!
+  // Avoids N×N fan-out reads (500 × 500 = 250,000 reads per update).
   useEffect(() => {
-    if (!isInstructor && !showDanmakuDrawer && !showDanmakuOverlay && !isPipOpen && !notifyEnabled) return;
+    if (!isInstructor && !showLeaderboard) return;
+    return svc.subscribeParticipants(wallId, setParticipants);
+  }, [svc, wallId, isInstructor, showLeaderboard]);
+
+  // O(1) single-doc subscription so students always see their real-time personal score badge
+  useEffect(() => {
+    if (isInstructor || !user?.uid) {
+      setMyParticipant(null);
+      return;
+    }
+    return svc.subscribeParticipant(wallId, user.uid, setMyParticipant);
+  }, [svc, wallId, isInstructor, user?.uid]);
+
+  // Subscribe to danmaku stream (instructor always subscribed; students subscribed when overlay/drawer enabled)
+  useEffect(() => {
+    if (!isInstructor && !showDanmakuDrawer && !showDanmakuOverlay) return;
     return svc.subscribeDanmaku(wallId, setDanmaku, 60);
-  }, [svc, wallId, isInstructor, showDanmakuDrawer, showDanmakuOverlay, isPipOpen, notifyEnabled]);
-
-  // Track unread new danmaku questions for the notification bell red badge
-  useEffect(() => {
-    if (showDanmakuDrawer) {
-      seenDanmakuCountRef.current = danmaku.length;
-      setUnreadDanmakuCount(0);
-      return;
-    }
-    if (seenDanmakuCountRef.current === null) {
-      seenDanmakuCountRef.current = danmaku.length;
-      return;
-    }
-    if (danmaku.length > seenDanmakuCountRef.current) {
-      setUnreadDanmakuCount(danmaku.length - seenDanmakuCountRef.current);
-    } else if (danmaku.length < seenDanmakuCountRef.current) {
-      seenDanmakuCountRef.current = danmaku.length;
-      setUnreadDanmakuCount(0);
-    }
-  }, [danmaku.length, showDanmakuDrawer]);
+  }, [svc, wallId, isInstructor, showDanmakuDrawer, showDanmakuOverlay]);
 
   // Default students to non-flying danmaku overlay on first load for low Firestore reads (can enable in drawer anytime)
   useEffect(() => {
@@ -288,6 +261,14 @@ export default function WallBoardPage() {
     prevVisibleIdsRef.current = visibleIds;
   }, [sections]);
 
+  const showErrorToast = (err: unknown, fallback: string) => {
+    const msg = err instanceof Error ? err.message : fallback;
+    setActionError(msg);
+    window.setTimeout(() => {
+      setActionError((cur) => (cur === msg ? "" : cur));
+    }, 4000);
+  };
+
   const handleJoinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!nicknameInput.trim()) return;
@@ -296,6 +277,8 @@ export default function WallBoardPage() {
       const joined = await joinAsStudent(nicknameInput.trim());
       await svc.registerParticipant(wallId, joined.uid, joined.displayName);
       setShowJoinModal(false);
+    } catch (err) {
+      showErrorToast(err, "加入失敗，請稍後再試");
     } finally {
       setJoining(false);
     }
@@ -315,7 +298,11 @@ export default function WallBoardPage() {
         .forEach((s) => updates.push({ sectionId: s.id, visibility: "locked" }));
     }
     updates.push({ sectionId: nextHidden.id, visibility: "open" });
-    await svc.batchUpdateSectionVisibilities(wallId, updates);
+    try {
+      await svc.batchUpdateSectionVisibilities(wallId, updates);
+    } catch (err) {
+      showErrorToast(err, "切換區段失敗，請稍後再試");
+    }
   };
 
   // PPT-style Step Prev: hide last visible section and re-open the one before it
@@ -325,31 +312,43 @@ export default function WallBoardPage() {
     if (visible.length <= 1) return;
     const last = visible[visible.length - 1];
     const prev = visible[visible.length - 2];
-    await svc.batchUpdateSectionVisibilities(wallId, [
-      { sectionId: last.id, visibility: "hidden" },
-      { sectionId: prev.id, visibility: "open" },
-    ]);
+    try {
+      await svc.batchUpdateSectionVisibilities(wallId, [
+        { sectionId: last.id, visibility: "hidden" },
+        { sectionId: prev.id, visibility: "open" },
+      ]);
+    } catch (err) {
+      showErrorToast(err, "返回上一步失敗，請稍後再試");
+    }
   };
 
   const handleAddSectionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newSecTitle.trim()) return;
     const maxOrder = sections.reduce((m, s) => Math.max(m, s.order), -1);
-    await svc.createSection(wallId, {
-      title: newSecTitle.trim(),
-      description: newSecDesc.trim(),
-      visibility: newSecVis,
-      order: maxOrder + 1,
-    });
-    setNewSecTitle("");
-    setNewSecDesc("");
-    setNewSecVis("hidden");
-    setShowAddSection(false);
+    try {
+      await svc.createSection(wallId, {
+        title: newSecTitle.trim(),
+        description: newSecDesc.trim(),
+        visibility: newSecVis,
+        order: maxOrder + 1,
+      });
+      setNewSecTitle("");
+      setNewSecDesc("");
+      setNewSecVis("hidden");
+      setShowAddSection(false);
+    } catch (err) {
+      showErrorToast(err, "新增區段失敗，請稍後再試");
+    }
   };
 
   const handleDeleteSection = async (sec: Section) => {
     if (!confirm(`確定要刪除區段「${sec.title}」嗎？`)) return;
-    await svc.deleteSection(wallId, sec.id);
+    try {
+      await svc.deleteSection(wallId, sec.id);
+    } catch (err) {
+      showErrorToast(err, "刪除區段失敗，請稍後再試");
+    }
   };
 
   const handleMoveSection = async (sectionId: string, direction: "left" | "right") => {
@@ -361,10 +360,14 @@ export default function WallBoardPage() {
     const next = [...sorted];
     const [moved] = next.splice(idx, 1);
     next.splice(targetIdx, 0, moved);
-    await svc.reorderSections(
-      wallId,
-      next.map((s) => s.id)
-    );
+    try {
+      await svc.reorderSections(
+        wallId,
+        next.map((s) => s.id)
+      );
+    } catch (err) {
+      showErrorToast(err, "調整區段順序失敗，請稍後再試");
+    }
   };
 
   const handleDropOnSection = async (targetSectionId: string) => {
@@ -499,18 +502,18 @@ export default function WallBoardPage() {
         forceStudentView={previewAsStudent}
         rightSlot={
           <div className="flex items-center gap-1.5">
-            <div className="hidden items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs text-slate-200 sm:flex">
-              <Search className="h-3.5 w-3.5 text-slate-400" />
+            <div className="hidden items-center gap-1.5 rounded-lg border border-purple-200/80 bg-purple-50/70 px-2.5 py-1 text-xs text-slate-700 sm:flex">
+              <Search className="h-3.5 w-3.5 text-purple-400" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="搜尋卡片或作者..."
-                className="w-32 bg-transparent text-xs text-white placeholder-slate-400 outline-none focus:w-44 transition-all"
+                className="w-32 bg-transparent text-xs text-slate-800 placeholder-slate-400 outline-none focus:w-44 transition-all"
               />
               {searchQuery && (
                 <button type="button" onClick={() => setSearchQuery("")}>
-                  <X className="h-3 w-3 text-slate-400" />
+                  <X className="h-3 w-3 text-slate-400 hover:text-slate-600" />
                 </button>
               )}
             </div>
@@ -518,7 +521,7 @@ export default function WallBoardPage() {
             <button
               type="button"
               onClick={() => setMobileSearchOpen((v) => !v)}
-              className="rounded-lg border border-white/15 bg-white/5 p-1.5 text-slate-200 hover:bg-white/15 sm:hidden"
+              className="rounded-lg border border-purple-200/80 bg-purple-50/70 p-1.5 text-slate-700 hover:bg-purple-100/80 sm:hidden"
               title="搜尋卡片"
             >
               <Search className="h-4 w-4" />
@@ -528,7 +531,7 @@ export default function WallBoardPage() {
               <button
                 type="button"
                 onClick={() => setShowQr(true)}
-                className="rounded-lg border border-white/15 bg-white/5 p-1.5 text-slate-200 hover:bg-white/15"
+                className="rounded-lg border border-purple-200/80 bg-purple-50/70 p-1.5 text-slate-700 hover:bg-purple-100/80"
                 title="分享課堂 QR Code"
               >
                 <QrCode className="h-4 w-4" />
@@ -540,20 +543,20 @@ export default function WallBoardPage() {
 
       {/* Expandable Mobile Search Bar */}
       {mobileSearchOpen && (
-        <div className="border-b border-white/10 bg-slate-900/90 px-3 py-2 sm:hidden">
-          <div className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5">
-            <Search className="h-4 w-4 text-slate-300" />
+        <div className="border-b border-purple-200/70 bg-white/95 px-3 py-2 backdrop-blur-md sm:hidden">
+          <div className="flex items-center gap-2 rounded-xl border border-purple-200 bg-purple-50/60 px-3 py-1.5">
+            <Search className="h-4 w-4 text-purple-400" />
             <input
               type="text"
               autoFocus
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="搜尋卡片或作者..."
-              className="w-full bg-transparent text-base text-white placeholder-slate-300 outline-none"
+              className="w-full bg-transparent text-base text-slate-800 placeholder-slate-400 outline-none"
             />
             {searchQuery && (
               <button type="button" onClick={() => setSearchQuery("")}>
-                <X className="h-4 w-4 text-slate-300" />
+                <X className="h-4 w-4 text-slate-500" />
               </button>
             )}
           </div>
@@ -586,15 +589,8 @@ export default function WallBoardPage() {
           onPreviewStudent={() => setPreviewAsStudent(true)}
           onOpenLiveStudio={() => setShowLiveStudio(true)}
           hasActiveActivity={Boolean(activeLiveActivity)}
-          onOpenDanmakuDrawer={() => {
-            setShowDanmakuDrawer(true);
-            setUnreadDanmakuCount(0);
-            seenDanmakuCountRef.current = danmaku.length;
-          }}
+          onOpenDanmakuDrawer={() => setShowDanmakuDrawer(true)}
           danmakuCount={danmaku.length}
-          unreadDanmakuCount={unreadDanmakuCount}
-          onToggleDanmakuNotify={toggleNotify}
-          isDanmakuNotifyEnabled={notifyEnabled}
           onOpenGames={() => setShowGamesModal(true)}
           hasActiveBuzzer={Boolean(wall.buzzer && wall.buzzer.status !== "closed")}
           onOpenLeaderboard={() => setShowLeaderboard(true)}
@@ -624,9 +620,6 @@ export default function WallBoardPage() {
         messages={danmaku}
         enabled={showDanmakuOverlay && wall.danmakuEnabled !== false}
       />
-
-      {/* Always-on-Top Floating Danmaku Window Portal (Document PiP) */}
-      {pipPortal}
 
       {/* Floating return pill ONLY when the logged-in instructor is previewing Student view */}
       {realIsInstructor && previewAsStudent && (
@@ -701,10 +694,14 @@ export default function WallBoardPage() {
               title="點擊查看全班即時排行榜"
             >
               <Users className="h-3 w-3 text-sky-400" />
-              <span>全部參與者 {participants.length} 人</span>
+              <span>
+                {isInstructor || showLeaderboard || participants.length > 0
+                  ? `全部參與者 ${participants.length} 人`
+                  : "排行榜"}
+              </span>
             </button>
 
-            {myRankEntry && (
+            {(myRankEntry || (myParticipant && !isInstructor)) && (
               <button
                 type="button"
                 onClick={() => setShowLeaderboard(true)}
@@ -713,7 +710,9 @@ export default function WallBoardPage() {
               >
                 <Trophy className="h-3 w-3" />
                 <span>
-                  {myRankEntry.totalScore} 分 · 第 {myRankEntry.rank} 名
+                  {myRankEntry
+                    ? `${myRankEntry.totalScore} 分 · 第 ${myRankEntry.rank} 名`
+                    : `${myParticipant?.score ?? 0} 分`}
                 </span>
               </button>
             )}
@@ -971,14 +970,6 @@ export default function WallBoardPage() {
         onToggleAnonymous={(allow) =>
           svc.updateWall(wall.id, { danmakuAnonymous: allow })
         }
-        onToggleFloatingDanmaku={togglePip}
-        isFloatingDanmakuOpen={isPipOpen}
-        floatingDanmakuError={pipError}
-        onToggleDanmakuNotify={toggleNotify}
-        isDanmakuNotifyEnabled={notifyEnabled}
-        danmakuNotifySound={notifySoundEnabled}
-        onToggleDanmakuNotifySound={setNotifySoundEnabled}
-        danmakuNotifyError={notifyError}
         onTogglePin={(msg) =>
           svc.updateDanmaku(wall.id, msg.id, { pinned: !msg.pinned })
         }
@@ -1098,6 +1089,12 @@ export default function WallBoardPage() {
               </button>
             </form>
           </div>
+        </div>
+      )}
+
+      {actionError && (
+        <div className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full border border-rose-300 bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-xl">
+          {actionError}
         </div>
       )}
 

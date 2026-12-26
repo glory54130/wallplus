@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowDown,
   ArrowRightLeft,
@@ -69,35 +70,98 @@ export function PostCard({
   const [comments, setComments] = useState<Comment[]>([]);
   const [pollVotes, setPollVotes] = useState<PollVote[]>([]);
   const [showComments, setShowComments] = useState(false);
+  const [localLiked, setLocalLiked] = useState<boolean | null>(null);
   const [moveMenuOpen, setMoveMenuOpen] = useState(false);
+  const [moveMenuPos, setMoveMenuPos] = useState<{ top: number; left: number } | null>(null);
   const [isDragOverCard, setIsDragOverCard] = useState(false);
   const moveMenuRef = useRef<HTMLDivElement | null>(null);
+  const movePopoverRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!moveMenuOpen) return;
     const handleOutside = (e: MouseEvent) => {
-      if (moveMenuRef.current && !moveMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        moveMenuRef.current &&
+        !moveMenuRef.current.contains(target) &&
+        (!movePopoverRef.current || !movePopoverRef.current.contains(target))
+      ) {
         setMoveMenuOpen(false);
       }
     };
+    const handleClose = () => setMoveMenuOpen(false);
     document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    window.addEventListener("resize", handleClose);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("resize", handleClose);
+    };
   }, [moveMenuOpen]);
 
+  // 500-user scaling optimization: lazy-subscribe comments & reactions only when expanded,
+  // avoiding (N posts × 500 students) idle Firestore subcollection listeners on initial load!
   useEffect(() => {
-    const u1 = svc.subscribeReactions(wallId, post.id, setReactions);
+    if (!currentUid) {
+      setLocalLiked(null);
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(`wallplus:likes:${wallId}:${currentUid}`);
+      if (!raw) {
+        setLocalLiked(null);
+        return;
+      }
+      const list = JSON.parse(raw) as string[];
+      if (Array.isArray(list) && list.includes(post.id)) {
+        setLocalLiked(true);
+      } else {
+        setLocalLiked(false);
+      }
+    } catch {
+      setLocalLiked(null);
+    }
+  }, [wallId, currentUid, post.id]);
+
+  const persistLikedFlag = (liked: boolean) => {
+    if (!currentUid) return;
+    try {
+      const key = `wallplus:likes:${wallId}:${currentUid}`;
+      const raw = window.localStorage.getItem(key);
+      const set = new Set<string>(raw ? (JSON.parse(raw) as string[]) : []);
+      if (liked) set.add(post.id);
+      else set.delete(post.id);
+      window.localStorage.setItem(key, JSON.stringify(Array.from(set).slice(-500)));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  useEffect(() => {
+    if (!showComments) return;
+    const u1 = svc.subscribeReactions(wallId, post.id, (nextReactions) => {
+      setReactions(nextReactions);
+      if (currentUid) {
+        const actuallyLiked = nextReactions.some((r) => r.uid === currentUid);
+        setLocalLiked(actuallyLiked);
+        persistLikedFlag(actuallyLiked);
+      }
+    });
     const u2 = svc.subscribeComments(wallId, post.id, setComments);
-    const u3 = post.poll
-      ? svc.subscribePollVotes(wallId, post.id, setPollVotes)
-      : () => {};
     return () => {
       u1();
       u2();
-      u3();
     };
+  }, [svc, wallId, post.id, showComments, currentUid]);
+
+  useEffect(() => {
+    if (!post.poll) return;
+    return svc.subscribePollVotes(wallId, post.id, setPollVotes);
   }, [svc, wallId, post.id, post.poll]);
 
-  const hasLiked = Boolean(currentUid && reactions.some((r) => r.uid === currentUid));
+  const hasLiked =
+    localLiked !== null
+      ? localLiked
+      : Boolean(currentUid && reactions.some((r) => r.uid === currentUid));
   const canModify =
     isInstructor ||
     (Boolean(currentUid && currentUid === post.authorUid) && wallStatus === "active");
@@ -107,10 +171,22 @@ export function PostCard({
       onRequireJoin();
       return;
     }
-    await svc.toggleReaction(wallId, post.id, currentUid, "❤️", {
-      awardPoints: !isInstructor,
-      nickname: currentName,
-    });
+    const prevLiked = hasLiked;
+    const desiredLiked = !prevLiked;
+    setLocalLiked(desiredLiked);
+    persistLikedFlag(desiredLiked);
+    try {
+      const finalLiked = await svc.toggleReaction(wallId, post.id, currentUid, "❤️", {
+        awardPoints: !isInstructor,
+        nickname: currentName,
+        desiredLiked,
+      });
+      setLocalLiked(finalLiked);
+      persistLikedFlag(finalLiked);
+    } catch {
+      setLocalLiked(prevLiked);
+      persistLikedFlag(prevLiked);
+    }
   };
 
   const handleVote = async (optionId: string) => {
@@ -323,44 +399,71 @@ export function PostCard({
               <div ref={moveMenuRef} className="relative">
                 <button
                   type="button"
-                  onClick={() => setMoveMenuOpen((v) => !v)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (moveMenuOpen) {
+                      setMoveMenuOpen(false);
+                      return;
+                    }
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const menuW = 224; // w-56
+                    const menuH = 240;
+                    const left = Math.max(
+                      8,
+                      Math.min(rect.right - menuW, window.innerWidth - menuW - 8)
+                    );
+                    const top =
+                      rect.bottom + 6 + menuH > window.innerHeight
+                        ? Math.max(8, rect.top - menuH - 6)
+                        : rect.bottom + 6;
+                    setMoveMenuPos({ top, left });
+                    setMoveMenuOpen(true);
+                  }}
                   className="rounded p-1 text-slate-400 transition hover:bg-indigo-100 hover:text-indigo-700"
                   title="移到其他區段（也可直接拖曳卡片）"
                 >
                   <ArrowRightLeft className="h-3 w-3" />
                 </button>
 
-                {moveMenuOpen && (
-                  <div className="absolute right-0 top-6 z-40 w-44 rounded-xl border border-slate-200 bg-white p-1.5 text-xs text-slate-700 shadow-2xl">
-                    <p className="px-2 py-1 text-[10px] font-bold text-slate-400">
-                      移動貼文至區段
-                    </p>
-                    <div className="max-h-48 space-y-0.5 overflow-y-auto">
-                      {movableSections.map((sec) => {
-                        const isCurrent = sec.id === post.sectionId;
-                        return (
-                          <button
-                            key={sec.id}
-                            type="button"
-                            disabled={isCurrent}
-                            onClick={() => {
-                              onMovePost?.(post.id, sec.id);
-                              setMoveMenuOpen(false);
-                            }}
-                            className={`flex w-full items-center justify-between gap-1.5 rounded-lg px-2 py-1.5 text-left transition ${
-                              isCurrent
-                                ? "bg-indigo-50 font-bold text-indigo-700"
-                                : "hover:bg-slate-100"
-                            }`}
-                          >
-                            <span className="truncate">{sec.title}</span>
-                            {isCurrent && <Check className="h-3 w-3 shrink-0" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+                {moveMenuOpen &&
+                  moveMenuPos &&
+                  typeof document !== "undefined" &&
+                  createPortal(
+                    <div
+                      ref={movePopoverRef}
+                      style={{ top: moveMenuPos.top, left: moveMenuPos.left }}
+                      className="fixed z-[100] w-56 rounded-xl border border-slate-200 bg-white p-1.5 text-xs text-slate-700 shadow-2xl"
+                    >
+                      <p className="px-2 py-1 text-[10px] font-bold text-slate-400">
+                        移動貼文至區段
+                      </p>
+                      <div className="max-h-56 space-y-0.5 overflow-y-auto">
+                        {movableSections.map((sec) => {
+                          const isCurrent = sec.id === post.sectionId;
+                          return (
+                            <button
+                              key={sec.id}
+                              type="button"
+                              disabled={isCurrent}
+                              onClick={() => {
+                                onMovePost?.(post.id, sec.id);
+                                setMoveMenuOpen(false);
+                              }}
+                              className={`flex w-full items-center justify-between gap-1.5 rounded-lg px-2 py-1.5 text-left transition ${
+                                isCurrent
+                                  ? "bg-indigo-50 font-bold text-indigo-700"
+                                  : "hover:bg-slate-100"
+                              }`}
+                            >
+                              <span className="truncate">{sec.title}</span>
+                              {isCurrent && <Check className="h-3 w-3 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>,
+                    document.body
+                  )}
               </div>
             )}
             {canModify && (
@@ -424,7 +527,7 @@ export function PostCard({
           className="flex items-center gap-1 rounded-lg px-2 py-1 font-medium transition hover:bg-slate-200/60 hover:text-slate-800"
         >
           <MessageCircle className="h-3.5 w-3.5" />
-          <span>{comments.length} 則留言</span>
+          <span>{showComments ? comments.length : post.commentCount || 0} 則留言</span>
         </button>
       </div>
 

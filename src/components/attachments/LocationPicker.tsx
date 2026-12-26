@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Check, MapPin, Search } from "lucide-react";
+import { getAuthHeaders } from "@/lib/client-auth-header";
 
 interface PlaceResult {
   placeName: string;
@@ -20,17 +21,30 @@ export function LocationPicker({ onSelected, onCancel }: LocationPickerProps) {
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<PlaceResult[]>([]);
   const [selected, setSelected] = useState<PlaceResult | null>(null);
+  const [searchError, setSearchError] = useState("");
 
   const handleSearch = async () => {
     if (!query.trim()) return;
     setSearching(true);
+    setSearchError("");
     try {
-      const res = await fetch(`/api/places?q=${encodeURIComponent(query.trim())}`);
+      const authHeaders = await getAuthHeaders();
+      const res = await fetch(`/api/places?q=${encodeURIComponent(query.trim())}`, {
+        headers: authHeaders,
+      });
+      if (!res.ok) {
+        setSearchError("地點搜尋失敗，請稍後再試");
+        return;
+      }
       const data = (await res.json()) as { results?: PlaceResult[] };
       setResults(data.results || []);
       if (data.results?.[0]) {
         setSelected(data.results[0]);
+      } else {
+        setSearchError("找不到相符地點，請試試其他關鍵字");
       }
+    } catch {
+      setSearchError("無法連線地點搜尋服務，請稍後再試");
     } finally {
       setSearching(false);
     }
@@ -64,6 +78,9 @@ export function LocationPicker({ onSelected, onCancel }: LocationPickerProps) {
           {searching ? "搜尋中..." : "搜尋地點"}
         </button>
       </div>
+      {searchError && (
+        <p className="text-xs font-semibold text-rose-600">{searchError}</p>
+      )}
 
       {results.length > 0 && (
         <div className="max-h-36 space-y-1.5 overflow-y-auto">

@@ -5,8 +5,6 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
   ArrowLeft,
-  Bell,
-  BellRing,
   Cloud,
   Eye,
   EyeOff,
@@ -30,7 +28,6 @@ import type {
 } from "@/types/wallplus";
 import { ActivityResultsView } from "@/components/live/ActivityResultsView";
 import { DanmakuOverlay } from "@/components/live/DanmakuOverlay";
-import { useDanmakuNotifications } from "@/components/live/useDanmakuNotifications";
 import { WordCloudView } from "@/components/live/WordCloudView";
 import { QrShareModal } from "@/components/QrShareModal";
 
@@ -51,11 +48,6 @@ export default function LiveProjectionPage() {
   const [showQr, setShowQr] = useState(false);
 
   const isInstructor = Boolean(user?.isInstructor);
-
-  const { notifyEnabled, toggleNotify } = useDanmakuNotifications({
-    wallTitle: wall?.title || "Wallplus 大屏",
-    messages: danmaku,
-  });
 
   useEffect(() => {
     const u1 = svc.subscribeWall(wallId, setWall);
@@ -212,20 +204,6 @@ export default function LiveProjectionPage() {
 
           <button
             type="button"
-            onClick={toggleNotify}
-            className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-              notifyEnabled
-                ? "border-emerald-300 bg-emerald-600 text-white"
-                : "border-cyan-400/40 bg-cyan-500/20 text-cyan-200 hover:bg-cyan-500/30"
-            }`}
-            title="開啟系統背景提問通知：播放 PPT 或縮小視窗時，學員發問才會在右下角彈出通知，完全不擋簡報！"
-          >
-            {notifyEnabled ? <BellRing className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
-            {notifyEnabled ? "提問通知中" : "提問通知"}
-          </button>
-
-          <button
-            type="button"
             onClick={() => setShowQr(true)}
             className="inline-flex items-center gap-1 rounded-xl bg-white px-3.5 py-1.5 text-xs font-extrabold text-slate-900 shadow hover:bg-slate-100"
           >
@@ -284,7 +262,7 @@ export default function LiveProjectionPage() {
                 課堂即時積分排行榜（共 {ranked.length} 人）
               </h2>
               <span className="text-xs font-semibold text-slate-300">
-                每貼文 +10 分 · 每彈幕 +10 分
+                貼文/留言/彈幕/互動 +10 · 按讚 +5 · 正解選擇題 +40 · 搶答 +50
               </span>
             </div>
             {ranked.length === 0 ? (
@@ -349,12 +327,16 @@ export default function LiveProjectionPage() {
 
             <div
               className={`grid gap-6 ${
-                activeActivity.screenshotUrl && activeActivity.type !== "hotspot"
+                activeActivity.screenshotUrl &&
+                activeActivity.type !== "hotspot" &&
+                activeActivity.type !== "drag_drop"
                   ? "lg:grid-cols-2"
                   : "grid-cols-1"
               }`}
             >
-              {activeActivity.screenshotUrl && activeActivity.type !== "hotspot" && (
+              {activeActivity.screenshotUrl &&
+                activeActivity.type !== "hotspot" &&
+                activeActivity.type !== "drag_drop" && (
                 <div className="flex items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/50 p-2">
                   <img
                     src={activeActivity.screenshotUrl}
@@ -370,6 +352,12 @@ export default function LiveProjectionPage() {
                   responses={isInstructor ? responses : undefined}
                   dark
                   showCorrectAnswer={activeActivity.status !== "active"}
+                  onGradeResponse={
+                    isInstructor
+                      ? (uid, isCorrect) =>
+                          svc.gradeActivityResponse(wallId, activeActivity.id, uid, isCorrect)
+                      : undefined
+                  }
                 />
               </div>
             </div>

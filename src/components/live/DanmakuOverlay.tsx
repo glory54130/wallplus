@@ -30,23 +30,66 @@ export function DanmakuOverlay({
 }: DanmakuOverlayProps) {
   const seenIdsRef = useRef<Set<string>>(new Set());
   const initializedRef = useRef(false);
+  const mountTimeRef = useRef<number>(Date.now());
   const laneCursorRef = useRef(0);
+  const timersRef = useRef<Set<number>>(new Set());
   const [bullets, setBullets] = useState<FlyingBullet[]>([]);
+
+  const clearAllTimers = () => {
+    for (const id of timersRef.current) {
+      window.clearTimeout(id);
+    }
+    timersRef.current.clear();
+  };
+
+  useEffect(() => {
+    return () => {
+      clearAllTimers();
+    };
+  }, []);
 
   useEffect(() => {
     if (!enabled) {
+      clearAllTimers();
       setBullets([]);
       return;
     }
 
-    // On initial snapshot load, mark older messages (> 12s old) as seen so the screen doesn't flood on refresh
+    function enqueue(list: DanmakuMessage[]) {
+      const added: FlyingBullet[] = list.map((m) => {
+        const lane = laneCursorRef.current % lanes;
+        laneCursorRef.current += 1;
+        const durationSec = Math.min(13, Math.max(8, 8.5 + m.text.length * 0.08));
+        return {
+          key: `${m.id}_${Date.now()}_${lane}`,
+          text: m.text,
+          authorLabel: m.isAnonymous ? "匿名" : m.authorName,
+          color: m.color || "#ffffff",
+          lane,
+          durationSec,
+        };
+      });
+
+      setBullets((prev) => [...prev.slice(-30), ...added]);
+
+      for (const b of added) {
+        const tid = window.setTimeout(() => {
+          timersRef.current.delete(tid);
+          setBullets((prev) => prev.filter((item) => item.key !== b.key));
+        }, (b.durationSec + 0.5) * 1000);
+        timersRef.current.add(tid);
+      }
+    }
+
+    // Wait for first non-empty snapshot before marking initialized so refresh never floods history
     if (!initializedRef.current) {
+      if (messages.length === 0) return;
       initializedRef.current = true;
-      const now = Date.now();
+      const threshold = mountTimeRef.current - 12_000;
       const fresh: DanmakuMessage[] = [];
       for (const m of messages) {
         seenIdsRef.current.add(m.id);
-        if (now - m.createdAt <= 12_000) {
+        if (m.createdAt >= threshold) {
           fresh.push(m);
         }
       }
@@ -60,31 +103,6 @@ export function DanmakuOverlay({
     if (incoming.length === 0) return;
     for (const m of incoming) seenIdsRef.current.add(m.id);
     enqueue(incoming.reverse());
-
-    function enqueue(list: DanmakuMessage[]) {
-      const added: FlyingBullet[] = list.map((m) => {
-        const lane = laneCursorRef.current % lanes;
-        laneCursorRef.current += 1;
-        const durationSec = Math.min(13, Math.max(8, 8.5 + m.text.length * 0.08));
-        return {
-          key: `${m.id}_${Date.now()}`,
-          text: m.text,
-          authorLabel: m.isAnonymous ? "匿名" : m.authorName,
-          color: m.color || "#ffffff",
-          lane,
-          durationSec,
-        };
-      });
-
-      setBullets((prev) => [...prev.slice(-30), ...added]);
-
-      // Clean up bullets after their animation finishes
-      for (const b of added) {
-        window.setTimeout(() => {
-          setBullets((prev) => prev.filter((item) => item.key !== b.key));
-        }, (b.durationSec + 0.5) * 1000);
-      }
-    }
   }, [messages, enabled, lanes]);
 
   const pinnedMessages = messages.filter((m) => m.pinned && !m.answered).slice(0, 2);
@@ -93,7 +111,6 @@ export function DanmakuOverlay({
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-14 z-30 overflow-hidden">
-      {/* Pinned Q&A Spotlight */}
       {pinnedMessages.length > 0 && (
         <div className="mx-auto mb-2 flex max-w-2xl flex-col items-center gap-1.5 px-3">
           {pinnedMessages.map((pm) => (
@@ -111,7 +128,6 @@ export function DanmakuOverlay({
         </div>
       )}
 
-      {/* Flying Danmaku Lanes */}
       {enabled && (
         <div
           className="relative w-full overflow-hidden"

@@ -19,15 +19,14 @@ interface CameraCaptureProps {
 
 /** Compress image to crisp max-1600px JPEG so mobile uploads are fast & reliable */
 async function compressImageBlob(source: Blob): Promise<Blob> {
+  const imgUrl = URL.createObjectURL(source);
   try {
-    const imgUrl = URL.createObjectURL(source);
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
       el.onload = () => resolve(el);
       el.onerror = reject;
       el.src = imgUrl;
     });
-    URL.revokeObjectURL(imgUrl);
 
     const maxSide = 1600;
     const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
@@ -47,6 +46,8 @@ async function compressImageBlob(source: Blob): Promise<Blob> {
     return out || source;
   } catch {
     return source;
+  } finally {
+    URL.revokeObjectURL(imgUrl);
   }
 }
 
@@ -63,6 +64,12 @@ export function CameraCapture({
   const [capturedBlob, setCapturedBlob] = useState<Blob | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string>("");
   const [error, setError] = useState<string>("");
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   useEffect(() => {
     let active = true;

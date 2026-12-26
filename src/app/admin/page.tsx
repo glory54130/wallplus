@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -12,6 +12,7 @@ import {
   CopyPlus,
   ExternalLink,
   GraduationCap,
+  GripVertical,
   Layers,
   LogIn,
   Pencil,
@@ -55,12 +56,15 @@ export default function AdminDashboardPage() {
   const [qrWall, setQrWall] = useState<Wall | null>(null);
   const [copiedWallId, setCopiedWallId] = useState<string | null>(null);
   const [upgradingWallId, setUpgradingWallId] = useState<string | null>(null);
+  const [adminError, setAdminError] = useState("");
+  const editSectionsUnsubRef = useRef<(() => void) | null>(null);
 
   // Duplicate wall modal state
   const [duplicateSource, setDuplicateSource] = useState<Wall | null>(null);
   const [dupTitle, setDupTitle] = useState("");
   const [dupCopyPosts, setDupCopyPosts] = useState<"none" | "instructor_only" | "all">("none");
   const [dupCopyComments, setDupCopyComments] = useState(false);
+  const [dupCopyQuestionBank, setDupCopyQuestionBank] = useState(true);
   const [dupResetProgress, setDupResetProgress] = useState(true);
   const [duplicating, setDuplicating] = useState(false);
 
@@ -75,35 +79,74 @@ export default function AdminDashboardPage() {
     { title: "今日收穫與課後行動", description: "", visibility: "hidden" },
   ];
   const [draftSections, setDraftSections] = useState<DraftSectionRow[]>(defaultSections);
+  const [dragSectionIdx, setDragSectionIdx] = useState<number | null>(null);
+  const [dragOverSectionIdx, setDragOverSectionIdx] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const reorderDraftSection = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0) return;
+    setDraftSections((prev) => {
+      if (fromIdx >= prev.length || toIdx >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  };
+
   useEffect(() => {
+    if (!user?.isInstructor) {
+      setWalls([]);
+      return;
+    }
     const svc = getWallService();
     return svc.subscribeWalls(setWalls);
+  }, [user?.isInstructor]);
+
+  useEffect(() => {
+    return () => {
+      if (editSectionsUnsubRef.current) {
+        editSectionsUnsubRef.current();
+        editSectionsUnsubRef.current = null;
+      }
+    };
   }, []);
 
+  const cleanupEditSectionsSub = () => {
+    if (editSectionsUnsubRef.current) {
+      editSectionsUnsubRef.current();
+      editSectionsUnsubRef.current = null;
+    }
+  };
+
   const openCreateModal = () => {
+    cleanupEditSectionsSub();
     setEditingWall(null);
     setOriginalSectionIds([]);
     setTitle("");
     setDescription("");
     setThemeId(WALL_THEMES[0].id);
     setDraftSections(defaultSections());
+    setAdminError("");
     setShowCreate(true);
   };
 
   const openEditModal = (wall: Wall) => {
+    cleanupEditSectionsSub();
     setEditingWall(wall);
     setTitle(wall.title);
     setDescription(wall.description || "");
     setThemeId(wall.themeId || WALL_THEMES[0].id);
     setDraftSections([]);
     setLoadingEditSections(true);
+    setAdminError("");
     setShowCreate(true);
 
     const svc = getWallService();
-    let unsub: (() => void) | null = null;
-    unsub = svc.subscribeSections(wall.id, true, (secs: Section[]) => {
+    let handled = false;
+    const unsub = svc.subscribeSections(wall.id, true, (secs: Section[]) => {
+      if (handled) return;
+      handled = true;
       const sorted = [...secs].sort((a, b) => a.order - b.order);
       setOriginalSectionIds(sorted.map((s) => s.id));
       setDraftSections(
@@ -115,17 +158,23 @@ export default function AdminDashboardPage() {
         }))
       );
       setLoadingEditSections(false);
-      if (unsub) {
-        unsub();
-        unsub = null;
+      if (editSectionsUnsubRef.current) {
+        editSectionsUnsubRef.current();
+        editSectionsUnsubRef.current = null;
       }
     });
+    if (handled) {
+      unsub();
+    } else {
+      editSectionsUnsubRef.current = unsub;
+    }
   };
 
   const handleSaveWall = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
     setSaving(true);
+    setAdminError("");
     try {
       const svc = getWallService();
       const validSections = draftSections.filter((s) => s.title.trim());
@@ -168,6 +217,7 @@ export default function AdminDashboardPage() {
           }
         }
 
+        cleanupEditSectionsSub();
         setShowCreate(false);
         setEditingWall(null);
       } else {
@@ -183,6 +233,8 @@ export default function AdminDashboardPage() {
         setDescription("");
         router.push(`/wall/${created.id}`);
       }
+    } catch (err) {
+      setAdminError(err instanceof Error ? err.message : "儲存課程牆失敗，請稍後再試");
     } finally {
       setSaving(false);
     }
@@ -204,6 +256,7 @@ export default function AdminDashboardPage() {
     setDupTitle(`${wall.title}（複製）`);
     setDupCopyPosts("none");
     setDupCopyComments(false);
+    setDupCopyQuestionBank(true);
     setDupResetProgress(true);
   };
 
@@ -211,6 +264,7 @@ export default function AdminDashboardPage() {
     e.preventDefault();
     if (!duplicateSource || !dupTitle.trim()) return;
     setDuplicating(true);
+    setAdminError("");
     try {
       const svc = getWallService();
       const created = await svc.duplicateWall({
@@ -219,9 +273,12 @@ export default function AdminDashboardPage() {
         copyPosts: dupCopyPosts,
         copyComments: dupCopyPosts !== "none" && dupCopyComments,
         resetSectionProgress: dupResetProgress,
+        copyQuestionBank: dupCopyQuestionBank,
       });
       setDuplicateSource(null);
       router.push(`/wall/${created.id}`);
+    } catch (err) {
+      setAdminError(err instanceof Error ? err.message : "複製課程牆失敗，請稍後再試");
     } finally {
       setDuplicating(false);
     }
@@ -229,31 +286,36 @@ export default function AdminDashboardPage() {
 
   const handleDeleteWall = async (wall: Wall) => {
     if (!confirm(`確定要刪除課程牆「${wall.title}」嗎？此動作無法復原。`)) return;
-    const svc = getWallService();
-    await svc.deleteWall(wall.id);
+    setAdminError("");
+    try {
+      const svc = getWallService();
+      await svc.deleteWall(wall.id);
+    } catch (err) {
+      setAdminError(err instanceof Error ? err.message : "刪除課程牆失敗，請稍後再試");
+    }
   };
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
   return (
-    <div className="min-h-screen bg-slate-950 text-white">
+    <div className="min-h-screen bg-[#FFFDF7] text-slate-800">
       <Navbar />
 
       <main className="mx-auto max-w-6xl px-4 py-10">
         {loading ? (
-          <div className="py-24 text-center text-slate-400">載入帳號狀態中...</div>
+          <div className="py-24 text-center text-slate-500">載入帳號狀態中...</div>
         ) : !user?.isInstructor ? (
-          <div className="mx-auto mt-12 max-w-md rounded-3xl border border-white/10 bg-slate-900/90 p-8 text-center shadow-2xl">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-500/20 text-indigo-300">
+          <div className="mx-auto mt-12 max-w-md rounded-3xl border border-purple-200 bg-white/95 p-8 text-center shadow-xl shadow-purple-100/60">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-purple-100 text-purple-600">
               <ShieldCheck className="h-8 w-8" />
             </div>
-            <h1 className="mt-4 text-2xl font-bold">Wallplus 講師管理後台</h1>
-            <p className="mt-2 text-sm text-slate-400">
-              此後台僅限授權講師登入管理。登入後即可建立課程牆、控制隱藏區段與發佈課後 Takeaway。
+            <h1 className="mt-4 text-2xl font-extrabold text-slate-900">Wallplus 講師管理後台</h1>
+            <p className="mt-2 text-sm text-slate-500">
+              此後台僅限授權講師登入管理。登入後即可建立課程牆、管理題庫、控制隱藏區段與發佈課後 Takeaway。
             </p>
 
             {authError && (
-              <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-400/30 bg-rose-500/15 p-3 text-left text-xs text-rose-200">
+              <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-left text-xs text-rose-700">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <div className="flex-1">{authError}</div>
                 <button type="button" onClick={clearError}>
@@ -265,9 +327,9 @@ export default function AdminDashboardPage() {
             <button
               type="button"
               onClick={() => signInAsInstructor()}
-              className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-600/25 transition hover:bg-indigo-500"
+              className="mt-6 flex w-full items-center justify-center gap-2 rounded-full border-2 border-pink-300 bg-pink-100 px-5 py-3 text-sm font-extrabold text-pink-950 transition hover:bg-pink-200"
             >
-              <LogIn className="h-4 w-4" />
+              <LogIn className="h-4 w-4 text-pink-800" />
               {isDemoMode
                 ? "進入本機展示後台（尚未連線 Firebase）"
                 : "使用 Google 帳號登入講師後台"}
@@ -278,27 +340,42 @@ export default function AdminDashboardPage() {
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-xs font-semibold text-indigo-300">
-                  <Sparkles className="h-3.5 w-3.5" />
+                <div className="flex items-center gap-2 text-xs font-bold text-purple-600">
+                  <Sparkles className="h-3.5 w-3.5 text-pink-500" />
                   Wallplus 講師管理控制台
                 </div>
-                <h1 className="mt-1 text-3xl font-extrabold tracking-tight">
+                <h1 className="mt-1 text-3xl font-black tracking-tight text-slate-900">
                   我的課程互動牆
                 </h1>
-                <p className="mt-1 text-sm text-slate-400">
-                  事前編排各步驟區段並先設為「隱藏」，上課時再一鍵逐步開放給學員。
+                <p className="mt-1 text-sm text-slate-500">
+                  事前編排各步驟區段與備課題庫，上課時再搭配 WallPlus 主控台一鍵逐步開放與派題。
                 </p>
               </div>
 
               <button
                 type="button"
                 onClick={openCreateModal}
-                className="flex items-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-500 to-violet-500 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:brightness-110"
+                className="flex items-center gap-2 rounded-full border-2 border-pink-300 bg-pink-100 px-5 py-2.5 text-sm font-extrabold text-pink-950 transition hover:bg-pink-200"
               >
-                <Plus className="h-5 w-5" />
+                <Plus className="h-5 w-5 text-pink-800" />
                 建立新課程牆
               </button>
             </div>
+
+            {/* Error Banner */}
+            {adminError && (
+              <div className="mt-4 flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span className="flex-1">{adminError}</span>
+                <button
+                  type="button"
+                  onClick={() => setAdminError("")}
+                  className="rounded-full p-0.5 hover:bg-rose-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
 
             {/* Walls Grid */}
             <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -307,10 +384,10 @@ export default function AdminDashboardPage() {
                 return (
                   <div
                     key={wall.id}
-                    className="group flex flex-col overflow-hidden rounded-3xl border border-white/10 bg-slate-900/90 shadow-lg transition hover:border-indigo-400/40"
+                    className="group flex flex-col overflow-hidden rounded-3xl border border-purple-200/80 bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-purple-300 hover:shadow-md"
                   >
                     <div
-                      className={`relative h-28 p-5 ${theme.bgClass} border-b border-white/10 bg-cover bg-center`}
+                      className={`relative h-28 p-5 ${theme.bgClass} border-b border-slate-100 bg-cover bg-center`}
                       style={
                         theme.imageUrl
                           ? {
@@ -362,11 +439,11 @@ export default function AdminDashboardPage() {
 
                     <div className="flex flex-1 flex-col justify-between p-5">
                       <div>
-                        <p className="line-clamp-2 text-sm text-slate-400">
+                        <p className="line-clamp-2 text-sm text-slate-500">
                           {wall.description || "尚無課程簡介"}
                         </p>
-                        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5">
-                          <span className="truncate font-mono text-xs text-indigo-200">
+                        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-purple-200/70 bg-purple-50/70 px-3 py-1.5">
+                          <span className="truncate font-mono text-xs font-bold text-purple-800">
                             代碼：{wall.id}
                           </span>
                           <div className="flex shrink-0 items-center gap-1">
@@ -390,7 +467,7 @@ export default function AdminDashboardPage() {
                                     setUpgradingWallId(null);
                                   }
                                 }}
-                                className="rounded-md bg-indigo-500/30 px-2 py-0.5 text-[11px] font-semibold text-indigo-100 hover:bg-indigo-500/50 disabled:opacity-50"
+                                className="rounded-md bg-purple-200/80 px-2 py-0.5 text-[11px] font-bold text-purple-900 hover:bg-purple-200 disabled:opacity-50"
                                 title="將舊的長代碼無痛轉為 6 碼短代碼"
                               >
                                 {upgradingWallId === wall.id ? "轉換中..." : "轉 6 碼"}
@@ -407,11 +484,11 @@ export default function AdminDashboardPage() {
                                   // ignore
                                 }
                               }}
-                              className="flex items-center gap-1 rounded-md bg-white/10 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-white/20"
+                              className="flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-[11px] font-bold text-purple-700 shadow-2xs hover:bg-purple-100"
                             >
                               {copiedWallId === wall.id ? (
                                 <>
-                                  <Check className="h-3 w-3 text-emerald-300" />
+                                  <Check className="h-3 w-3 text-emerald-600" />
                                   已複製
                                 </>
                               ) : (
@@ -424,8 +501,8 @@ export default function AdminDashboardPage() {
                           </div>
                         </div>
                         {wall.shortUrl && (
-                          <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-1.5">
-                            <span className="truncate font-mono text-xs font-bold text-emerald-200">
+                          <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-1.5">
+                            <span className="truncate font-mono text-xs font-bold text-emerald-700">
                               🔗 {wall.shortUrl.replace(/^https?:\/\//i, "")}
                             </span>
                             <button
@@ -439,29 +516,29 @@ export default function AdminDashboardPage() {
                                   // ignore
                                 }
                               }}
-                              className="shrink-0 rounded-md bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/35"
+                              className="shrink-0 rounded-md bg-white px-2 py-0.5 text-[11px] font-bold text-emerald-700 shadow-2xs hover:bg-emerald-100"
                             >
                               {copiedWallId === `${wall.id}:short` ? "已複製" : "複製短網址"}
                             </button>
                           </div>
                         )}
-                        <p className="mt-2.5 text-xs text-slate-500">
+                        <p className="mt-2.5 text-xs text-slate-400">
                           最後更新：{formatDateTime(wall.updatedAt)}
                         </p>
                       </div>
 
-                      <div className="mt-5 flex items-center gap-2">
+                      <div className="mt-5 flex items-center gap-1.5">
                         <Link
                           href={`/wall/${wall.id}`}
-                          className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-indigo-500"
+                          className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-purple-300 bg-purple-100 px-3 py-2 text-xs font-extrabold text-purple-950 transition hover:bg-purple-200"
                         >
-                          <ExternalLink className="h-3.5 w-3.5" />
+                          <ExternalLink className="h-3.5 w-3.5 text-purple-800" />
                           進入互動牆
                         </Link>
                         <button
                           type="button"
                           onClick={() => openEditModal(wall)}
-                          className="rounded-xl border border-white/15 bg-white/5 p-2 text-slate-200 transition hover:bg-indigo-500/25 hover:text-indigo-200"
+                          className="rounded-xl border border-purple-200 bg-purple-50/70 p-2 text-purple-700 transition hover:bg-purple-100"
                           title="編輯課程名稱、主題與區段"
                         >
                           <Pencil className="h-4 w-4" />
@@ -469,7 +546,7 @@ export default function AdminDashboardPage() {
                         <button
                           type="button"
                           onClick={() => openDuplicateModal(wall)}
-                          className="rounded-xl border border-white/15 bg-white/5 p-2 text-slate-200 transition hover:bg-emerald-500/25 hover:text-emerald-200"
+                          className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2 text-emerald-700 transition hover:bg-emerald-100"
                           title="複製此互動牆作為新課程"
                         >
                           <CopyPlus className="h-4 w-4" />
@@ -477,7 +554,7 @@ export default function AdminDashboardPage() {
                         <button
                           type="button"
                           onClick={() => setQrWall(wall)}
-                          className="rounded-xl border border-white/15 bg-white/5 p-2 text-slate-200 transition hover:bg-white/15"
+                          className="rounded-xl border border-sky-200 bg-sky-50/70 p-2 text-sky-700 transition hover:bg-sky-100"
                           title="顯示課堂 QR Code"
                         >
                           <QrCode className="h-4 w-4" />
@@ -485,7 +562,7 @@ export default function AdminDashboardPage() {
                         {wall.takeawayStatus === "published" && (
                           <Link
                             href={`/wall/${wall.id}/takeaway`}
-                            className="rounded-xl border border-amber-400/30 bg-amber-500/15 p-2 text-amber-200 transition hover:bg-amber-500/25"
+                            className="rounded-xl border border-amber-200 bg-amber-50 p-2 text-amber-700 transition hover:bg-amber-100"
                             title="檢視已發佈的 Takeaway"
                           >
                             <GraduationCap className="h-4 w-4" />
@@ -494,7 +571,7 @@ export default function AdminDashboardPage() {
                         <button
                           type="button"
                           onClick={() => handleDeleteWall(wall)}
-                          className="rounded-xl border border-white/10 p-2 text-slate-400 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
+                          className="rounded-xl border border-rose-200 bg-rose-50/60 p-2 text-rose-500 transition hover:bg-rose-100 hover:text-rose-700"
                           title="刪除課程牆"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -506,9 +583,9 @@ export default function AdminDashboardPage() {
               })}
 
               {walls.length === 0 && (
-                <div className="col-span-full rounded-3xl border border-dashed border-white/15 py-16 text-center text-slate-400">
-                  <Layers className="mx-auto h-10 w-10 text-slate-600" />
-                  <p className="mt-3 text-sm">還沒有任何課程牆，點右上角建立第一堂課吧！</p>
+                <div className="col-span-full rounded-3xl border-2 border-dashed border-purple-200 bg-white/70 py-16 text-center text-slate-500">
+                  <Layers className="mx-auto h-10 w-10 text-purple-300" />
+                  <p className="mt-3 text-sm font-medium">還沒有任何課程牆，點右上角建立第一堂課吧！</p>
                 </div>
               )}
             </div>
@@ -538,6 +615,7 @@ export default function AdminDashboardPage() {
               <button
                 type="button"
                 onClick={() => {
+                  cleanupEditSectionsSub();
                   setShowCreate(false);
                   setEditingWall(null);
                 }}
@@ -549,6 +627,15 @@ export default function AdminDashboardPage() {
 
             {/* Scrollable Modal Body */}
             <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
+              {adminError && (
+                <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span className="flex-1">{adminError}</span>
+                  <button type="button" onClick={() => setAdminError("")}>
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
               <div>
                 <label className="block text-sm font-semibold text-slate-700">
                   課程名稱 *
@@ -611,7 +698,7 @@ export default function AdminDashboardPage() {
               <div>
                 <div className="flex items-center justify-between">
                   <label className="text-sm font-semibold text-slate-700">
-                    課堂區段步驟（PPT 逐步呈現設定）
+                    課堂區段步驟（可拖曳調整順序 · PPT 逐步呈現設定）
                   </label>
                   <button
                     type="button"
@@ -625,7 +712,7 @@ export default function AdminDashboardPage() {
                         },
                       ])
                     }
-                    className="flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-500"
+                    className="flex items-center gap-1 rounded-full border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-bold text-purple-900 hover:bg-purple-100"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     增加區段
@@ -640,10 +727,60 @@ export default function AdminDashboardPage() {
                   ) : null}
                   {draftSections.map((sec, idx) => (
                     <div
-                      key={idx}
-                      className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2"
+                      key={sec.id ?? `draft-${idx}`}
+                      draggable
+                      onDragStart={(e) => {
+                        const target = e.target as HTMLElement;
+                        if (target.closest("input, select, button")) {
+                          e.preventDefault();
+                          return;
+                        }
+                        setDragSectionIdx(idx);
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("text/plain", String(idx));
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                        if (dragOverSectionIdx !== idx) {
+                          setDragOverSectionIdx(idx);
+                        }
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverSectionIdx === idx) {
+                          setDragOverSectionIdx(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const fromStr = e.dataTransfer.getData("text/plain");
+                        const fromIdx =
+                          dragSectionIdx !== null ? dragSectionIdx : Number(fromStr);
+                        if (!Number.isNaN(fromIdx)) {
+                          reorderDraftSection(fromIdx, idx);
+                        }
+                        setDragSectionIdx(null);
+                        setDragOverSectionIdx(null);
+                      }}
+                      onDragEnd={() => {
+                        setDragSectionIdx(null);
+                        setDragOverSectionIdx(null);
+                      }}
+                      className={`flex flex-wrap items-center gap-2 rounded-xl border p-2 transition ${
+                        dragSectionIdx === idx
+                          ? "border-purple-300 bg-purple-50/70 opacity-55"
+                          : dragOverSectionIdx === idx
+                          ? "border-purple-400 bg-purple-50 ring-2 ring-purple-200"
+                          : "border-slate-200 bg-slate-50 hover:border-purple-200"
+                      }`}
                     >
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700">
+                      <span
+                        className="flex cursor-grab items-center text-slate-400 hover:text-purple-600 active:cursor-grabbing"
+                        title="按住拖曳以調整區段順序"
+                      >
+                        <GripVertical className="h-4 w-4" />
+                      </span>
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-purple-100 text-xs font-bold text-purple-900">
                         {idx + 1}
                       </span>
                       <input
@@ -721,6 +858,7 @@ export default function AdminDashboardPage() {
               <button
                 type="button"
                 onClick={() => {
+                  cleanupEditSectionsSub();
                   setShowCreate(false);
                   setEditingWall(null);
                 }}
@@ -878,6 +1016,16 @@ export default function AdminDashboardPage() {
                 </label>
               )}
 
+              <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/60 px-3.5 py-2.5 text-xs font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={dupCopyQuestionBank}
+                  onChange={(e) => setDupCopyQuestionBank(e.target.checked)}
+                  className="h-4 w-4 accent-indigo-600"
+                />
+                一併複製「即時互動題庫」（含截圖、題型、正解、順序與講師備註）
+              </label>
+
               <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-slate-700">
                 <input
                   type="checkbox"
@@ -925,7 +1073,7 @@ export default function AdminDashboardPage() {
           setQrWall((prev) => (prev ? { ...prev, shortUrl } : null));
         }}
       />
-      <CopyrightFooter variant="dark" />
+      <CopyrightFooter variant="light" />
     </div>
   );
 }
